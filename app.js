@@ -278,7 +278,7 @@ const INTRO_VIDEOS = {
   wolf: "https://flashmelody.sakura.ne.jp/wordwolf/opening-wolf.mp4",
   elf: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf.mp4",
 };
-const introVideoTag = kind => `<video class="intro-video" autoplay muted loop playsinline poster="icon-512.png" data-intro-video><source src="${INTRO_VIDEOS[kind]}" type="video/mp4"></video>`;
+const introVideoTag = kind => `<video class="intro-video" autoplay muted loop playsinline controls poster="icon-512.png" data-intro-video><source src="${INTRO_VIDEOS[kind]}" type="video/mp4"></video><p class="small muted center">🔊 動画の音量ボタンで、ナレーションが聞けます</p>`;
 const INTRO_SLIDES = [
   { // 1. 表紙（ウルフ）
     html: `<div class="intro-slide-inner center">${introVideoTag("wolf")}
