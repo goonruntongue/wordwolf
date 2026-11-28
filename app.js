@@ -27,6 +27,7 @@ const app = document.getElementById("app");
 const THEMES = ["それを使う／行く頻度は？","どんな場面で使う？","好きなところ・嫌いなところは？","値段のイメージは？","子どもの頃の思い出は？","最近いつ使った／行った？","一緒に使うものは？","色や形のイメージは？（お題そのものは言わない）","誰におすすめしたい？","ないと困る度は10点中何点？"];
 let S = JSON.parse(localStorage.getItem("ww_session") || "null"); // {code, token, name}
 let view = null, pollTimer = null, pass = null;
+let talkTheme = null; // トークテーマ例の表示状態（再描画で消えないよう保持し、議論フェーズを離れたらリセット）
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function api(path, method = "GET", body) {
@@ -90,6 +91,7 @@ function render() {
   if (pass) return renderPass();
   if (!S || !view) return renderTop();
   const v = view;
+  if (v.phase !== "talk") talkTheme = null;
   if (v.phase === "lobby") {
     const link = `${location.origin}${location.pathname}?room=${v.code}`;
     app.innerHTML = `<div class="card"><p class="center muted">ルームコード</p><div class="code">${v.code}</div>
@@ -114,7 +116,7 @@ function render() {
   } else if (v.phase === "talk") {
     app.innerHTML = `<div class="card"><p class="center">議論タイム</p><div class="timer" id="timer">--:--</div>
       <p class="center muted small">カテゴリ：${esc(v.category)}</p><p class="center word-label">あなたのお題：</p><div class="word talk-word">${esc(v.myWord)}</div>
-      <div class="card" id="theme"><p class="center muted">トークテーマ例</p><p class="center" id="themeText">ボタンを押すと例が出ます</p><button class="secondary" onclick="showTheme()">テーマをランダム表示</button></div></div>
+      <div class="card" id="theme"><p class="center muted">トークテーマ例</p><p class="center" id="themeText">${talkTheme ? esc(talkTheme) : "ボタンを押すと例が出ます"}</p><button class="secondary" id="themeBtn" onclick="showTheme()">${talkTheme ? "別のテーマにする" : "テーマをランダム表示"}</button>${talkTheme ? `<button class="secondary" id="themeHideBtn" onclick="hideTheme()">隠す</button>` : ""}</div></div>
       <div class="card warn"><b>⚠ 反則です</b><p class="small">お題そのものを言う／文字数や読み方を聞く・答えるのは禁止です。</p></div>
       ${v.isHost ? `<button onclick="post('phase',{phase:'vote'})">投票へ進める（全員）</button>` : `<div class="card center muted">時間になったらホストが投票へ進めます</div>`}`;
     updateTimer();
@@ -171,7 +173,21 @@ function render() {
   }
 }
 function saveSettings() { post("settings", { wolfCount: Number(document.getElementById("wc").value), minutes: Number(document.getElementById("mins").value) }); }
-function showTheme() { document.getElementById("themeText").textContent = THEMES[Math.floor(Math.random() * THEMES.length)]; }
+function paintTheme() {
+  const t = document.getElementById("themeText"); if (!t) return;
+  t.textContent = talkTheme ?? "ボタンを押すと例が出ます";
+  const b = document.getElementById("themeBtn"); if (b) b.textContent = talkTheme ? "別のテーマにする" : "テーマをランダム表示";
+  const h = document.getElementById("themeHideBtn");
+  if (talkTheme && !h) { const btn = document.createElement("button"); btn.className = "secondary"; btn.id = "themeHideBtn"; btn.textContent = "隠す"; btn.onclick = hideTheme; b?.after(btn); }
+  if (!talkTheme && h) h.remove();
+}
+function showTheme() {
+  let next = THEMES[Math.floor(Math.random() * THEMES.length)];
+  if (talkTheme && THEMES.length > 1) while (next === talkTheme) next = THEMES[Math.floor(Math.random() * THEMES.length)];
+  talkTheme = next; // 次にタップするまで表示し続ける（自動では戻らない）
+  paintTheme();
+}
+function hideTheme() { talkTheme = null; paintTheme(); }
 function updateTimer() {
   const el = document.getElementById("timer"); if (!el || !view?.talkEndsAt) return;
   const left = Math.max(0, Math.floor((view.talkEndsAt - Date.now()) / 1000));
@@ -294,7 +310,7 @@ function finishPass(winner, reasonText) {
 function beginPassNext() { const names = pass.names; beginPass(names); }
 
 window.createRoom = createRoom; window.joinRoom = joinRoom; window.post = post; window.leave = leave;
-window.saveSettings = saveSettings; window.showTheme = showTheme; window.startPassSetup = startPassSetup; window.beginPass = beginPass; window.renderPass = renderPass; window.finishPassReversal = finishPassReversal; window.beginPassNext = beginPassNext;
+window.saveSettings = saveSettings; window.showTheme = showTheme; window.hideTheme = hideTheme; window.startPassSetup = startPassSetup; window.beginPass = beginPass; window.renderPass = renderPass; window.finishPassReversal = finishPassReversal; window.beginPassNext = beginPassNext;
 Object.defineProperty(window, "pass", { get: () => pass, set: v => { pass = v; } });
 
 // デバッグ等：?room=CODE&token=TOKEN で開いたらそのプレイヤーとして入室
