@@ -1,5 +1,5 @@
 // 共通ゲームロジック（server.mjs と worker.js の両方が使う）
-import { WORD_PAIRS, randomPair, defaultWolfCount, maxWolfCount, shuffle, makeReversalChoices } from "./words.js";
+import { WORD_PAIRS, randomPair, randomPairWithPool, elfOtherWords, defaultWolfCount, maxWolfCount, shuffle, makeReversalChoices } from "./words.js";
 
 export function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -29,13 +29,16 @@ export function startRound(room) {
   const n = room.players.length;
   if (n < 3) throw new Error("3人以上でスタートできます");
   if (n > 12) throw new Error("最大12人までです");
-  room.pair = randomPair();
+  // エルフは「全員バラバラ型」：全員に違うお題を配れるよう、プールの大きいカテゴリのペアから選ぶ
+  room.pair = room.mode === "elf" ? randomPairWithPool(n - 1) : randomPair();
   const idx = shuffle(room.players.map((_, i) => i));
   if (room.mode === "elf") {
     const elfIdx = idx[0];
+    const others = elfOtherWords(room.pair, n - 1);
+    let oi = 0;
     room.players.forEach((p, i) => {
       p.role = i === elfIdx ? "elf" : "villager";
-      p.word = p.role === "elf" ? room.pair.citizen : room.pair.wolf;
+      p.word = p.role === "elf" ? room.pair.citizen : others[oi++];
       p.voteFor = null; p.guess = null;
     });
   } else {
@@ -331,11 +334,15 @@ export function botsAct(room) {
 
 export function passRound(count, wolfCount, mode) {
   const n = Math.max(3, Math.min(12, Math.floor(count) || 3));
-  const pair = randomPair();
   if (mode === "elf") {
+    // オンライン版と同じ「全員バラバラ型」：プールの大きいカテゴリから選び、エルフ以外は一人ひとり違うお題
+    const pair = randomPairWithPool(n - 1);
     const roles = shuffle(["elf", ...Array(n - 1).fill("villager")]);
-    return { mode: "elf", category: pair.category, assignments: roles.map(role => ({ role, word: role === "elf" ? pair.citizen : pair.wolf })), guessChoices: makeReversalChoices(pair), reversalChoices: makeReversalChoices(pair), citizenWord: pair.citizen, wolfWord: pair.wolf };
+    const others = elfOtherWords(pair, n - 1);
+    let oi = 0;
+    return { mode: "elf", category: pair.category, assignments: roles.map(role => ({ role, word: role === "elf" ? pair.citizen : others[oi++] })), guessChoices: makeReversalChoices(pair), reversalChoices: makeReversalChoices(pair), citizenWord: pair.citizen, wolfWord: pair.wolf };
   }
+  const pair = randomPair();
   const wc = wolfCount ? clampWolf(wolfCount, n) : defaultWolfCount(n);
   const roles = shuffle([...Array(wc).fill("wolf"), ...Array(n - wc).fill("citizen")]);
   return { mode: "wolf", category: pair.category, assignments: roles.map(role => ({ role, word: role === "wolf" ? pair.wolf : pair.citizen })), reversalChoices: makeReversalChoices(pair), citizenWord: pair.citizen, wolfWord: pair.wolf };

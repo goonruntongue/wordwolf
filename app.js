@@ -72,7 +72,7 @@ function renderTop() {
   const q = new URLSearchParams(location.search).get("room") || "";
   app.innerHTML = `<div class="card">
     <p class="center">${FI.emoji} <b>${FI.name}（${IS_ELF ? "協力型" : "対立型"}）</b></p>
-    <p class="small muted center">${IS_ELF ? "エルフ1人だけが「本当のお題」を知っています。みんなで話してエルフを見つけ、最後に全員で本当のお題を当てる協力ゲームです。" : "少数派（ウルフ）だけ少し違うお題を持っています。話し合いでウルフを見つけましょう。"}</p>
+    <p class="small muted center">${IS_ELF ? "エルフ1人だけが「本当のお題」を知っていて、他の全員は一人ひとり違うお題を持っています。みんなで話してエルフを見つけ、最後に全員で本当のお題を当てる協力ゲームです。" : "少数派（ウルフ）だけ少し違うお題を持っています。話し合いでウルフを見つけましょう。"}</p>
     <label>あなたの名前</label><input id="name" placeholder="例：むらかみ" maxlength="20">
     <label>合言葉（任意・ルームを作るとき）</label><input id="createPass" placeholder="空欄なら合言葉なし" maxlength="50">
     <button onclick="createRoom()">ルームを作る（ホスト）</button>
@@ -96,7 +96,7 @@ function render() {
     const link = `${location.origin}${location.pathname}?room=${v.code}`;
     app.innerHTML = `<div class="card"><p class="center muted">ルームコード</p><div class="code">${v.code}</div>
       <p class="center">${v.mode === "elf" ? "🧝 <b>ワードエルフ（協力型）</b>" : "🐺 <b>ワードウルフ（対立型）</b>"}</p>
-      <p class="small muted">${v.mode === "elf" ? "エルフ1人だけが「本当のお題」を知っています。みんなで話してエルフを見つけ、最後に全員で本当のお題を当てましょう。全員で協力して得点するゲームです。" : "少数派（ウルフ）だけ少し違うお題を持っています。話し合いでウルフを見つけましょう。"}</p>
+      <p class="small muted">${v.mode === "elf" ? "エルフ1人だけが「本当のお題」を知っていて、他の全員は一人ひとり違うお題を持っています。みんなで話してエルフを見つけ、最後に全員で本当のお題を当てましょう。全員で協力して得点するゲームです。" : "少数派（ウルフ）だけ少し違うお題を持っています。話し合いでウルフを見つけましょう。"}</p>
       ${v.hasPassword ? `<p class="center">🔒 合言葉つきルーム${v.isHost && v.password ? `／合言葉：<b>${esc(v.password)}</b>（ホストだけに表示）` : ""}</p>` : ""}
       <button class="secondary" onclick="navigator.clipboard.writeText('${link}').then(()=>alert('参加リンクをコピーしました'))">参加リンクをコピー</button>
       ${v.hasPassword ? `<p class="small muted center">※合言葉はリンクに含まれません。参加者には別途、口頭やメッセージで伝えてください。</p>` : ""}
@@ -153,7 +153,7 @@ function render() {
     const roleLabel = role => role === "elf" ? '<span class="badge">エルフ</span>' : "みんな";
     app.innerHTML = `<div class="card"><p class="win">${outcomeText}</p>
       <p class="center">${r.elfFound ? `エルフ（${esc(r.elfName)}さん）を見つけられました！` : `エルフは ${esc(r.elfName)} さんでした（見つけられず）`}</p>
-      <p class="center">本当のお題：<b>${esc(r.citizenWord)}</b>／ズレたお題：<b>${esc(r.wolfWord)}</b>（${esc(r.category)}）</p>
+      <p class="center">本当のお題：<b>${esc(r.citizenWord)}</b>（${esc(r.category)}）／他のみんなは一人ひとり違うお題でした</p>
       <p class="center small muted">${r.elfOutcome === "great" ? "エルフ発見＋過半数が正解 → 全員+2点" : r.elfOutcome === "success" ? "過半数が正解 → 全員+1点" : "過半数が当てられませんでした → チーム点なし"}</p>
       ${r.heroes?.length ? `<p class="center">⭐ 今回の立役者：<b>${r.heroes.map(h => esc(h)).join("さん、")}さん</b></p>` : ""}
       <table><tr><th>名前</th><th>お題</th><th>役職</th><th>予想</th><th>今回</th><th>合計</th></tr>
@@ -249,7 +249,7 @@ function renderPass() {
   } else if (p.step === "result" && p.mode === "elf") {
     const outcomeText = { great: "🌟 大成功！", success: "🎉 成功！", fail: "💦 残念、失敗…" }[p.elfOutcome] || "";
     app.innerHTML = `<div class="card"><p class="win">${outcomeText}</p>
-      <p class="center">${esc(p.reasonText)}</p><p class="center">本当のお題：<b>${esc(p.citizenWord)}</b>／ズレたお題：<b>${esc(p.wolfWord)}</b></p>
+      <p class="center">${esc(p.reasonText)}</p><p class="center">本当のお題：<b>${esc(p.citizenWord)}</b>／他のみんなは一人ひとり違うお題でした</p>
       ${p.heroes?.length ? `<p class="center">⭐ 今回の立役者：<b>${p.heroes.map(h => esc(h)).join("さん、")}さん</b></p>` : ""}
       <table><tr><th>名前</th><th>お題</th><th>役職</th><th>予想</th><th>今回</th><th>合計</th></tr>
       ${p.names.map((n, i) => { const b = p.bonus?.[i]; const parts = b ? [["チーム", b.team], ["発見", b.find], ["的中", b.hit], ["誘導", b.guide]].filter(x => x[1] > 0).map(x => `${x[0]}+${x[1]}`).join("、") : ""; return `<tr><td>${esc(n)}</td><td>${esc(p.assignments[i].word)}</td><td>${p.assignments[i].role === "elf" ? "エルフ" : "みんな"}</td><td>${p.assignments[i].role === "elf" ? "―" : esc(p.guesses[i] || "―") + (p.guesses[i] === p.citizenWord ? " ⭕" : " ❌")}</td><td>${b ? `+${b.total}` : "―"}${parts ? `<br><span class="small muted">${parts}</span>` : ""}</td><td>${p.scores[i]}点</td></tr>`; }).join("")}</table></div>
@@ -405,12 +405,12 @@ const ELF_INTRO_SLIDES = [
   { // 2. エルフ説明1：本当のお題
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">① エルフだけが本当のお題</h2>
       <div class="intro-cards">
-        <div class="mini-card deal dim" style="animation-delay:.05s">かき氷</div>
+        <div class="mini-card deal dim" style="animation-delay:.05s">プリン</div>
         <div class="mini-card deal elf-card glow" style="animation-delay:.25s">アイスクリーム<span class="mini-tag">本当のお題</span></div>
         <div class="mini-card deal dim" style="animation-delay:.45s">かき氷</div>
-        <div class="mini-card deal dim" style="animation-delay:.65s">かき氷</div>
+        <div class="mini-card deal dim" style="animation-delay:.65s">ゼリー</div>
       </div>
-      <p class="intro-lead fade-up"><b>エルフ1人だけ</b>が「本当のお題」を持ち、<br>他の全員は少しズレたお題です。</p>
+      <p class="intro-lead fade-up"><b>エルフ1人だけ</b>が「本当のお題」を持ち、<br>他の全員は一人ひとり違うお題です。</p>
       <p class="fade-up">自分がエルフかどうかは、やっぱり分かりません。</p></div>`
   },
   { // 3. エルフ説明2：エルフを探す

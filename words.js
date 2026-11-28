@@ -85,6 +85,27 @@ export function shuffle(arr) {
   }
   return a;
 }
+// カテゴリ内の全単語（citizen/wolf 両方、重複除き）
+export function categoryWords(category) {
+  const set = new Set();
+  for (const p of WORD_PAIRS) if (p.category === category) { set.add(p.citizen); set.add(p.wolf); }
+  return [...set];
+}
+// エルフ用ペア選択：カテゴリ内プールから「本当のお題」を除いた語数が minOthers 以上あるペアだけから選ぶ
+// （全員バラバラに配るために必要なプール量を確保する。該当がなければ全ペアから選ぶ）
+export function randomPairWithPool(minOthers) {
+  const eligible = WORD_PAIRS.filter(p => categoryWords(p.category).length - 1 >= minOthers);
+  const list = eligible.length ? eligible : WORD_PAIRS;
+  return list[Math.floor(Math.random() * list.length)];
+}
+// エルフ用：エルフ以外のプレイヤーへ配る単語列。同カテゴリのプール（本当のお題を除く）を
+// シャッフルして重複なく配り、プールが不足した分だけ pair.wolf で埋める（重複はその場合のみ）
+export function elfOtherWords(pair, count) {
+  const pool = shuffle(categoryWords(pair.category).filter(w => w !== pair.citizen));
+  const words = [];
+  for (let i = 0; i < count; i++) words.push(i < pool.length ? pool[i] : pair.wolf);
+  return words;
+}
 export function makeReversalChoices(pair) {
   const others = shuffle(WORD_PAIRS.filter(p => p.citizen !== pair.citizen && p.citizen !== pair.wolf));
   const distractors = new Set();
