@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ワードウルフ｜開発者デバッグ</title>
+<!--WW_FLAVOR-->
 <style>
 body{font-family:monospace,sans-serif;margin:0;background:#101018;color:#e8e8f0;padding:10px;font-size:14px}
 h1{font-size:1.1rem}
@@ -18,7 +19,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:#17171f;padding:8px;bor
 </style>
 </head>
 <body>
-<h1>🛠 ワードウルフ 開発者デバッグ</h1>
+<h1 id="dbgTitle">🛠 ワードウルフ 開発者デバッグ</h1>
 <p class="muted">【1人デバッグ手順】①通常どおりルームを作る（または下のテストルーム作成）→ ②ボットを追加 → ③「全員分を自動で進める」を押していく（1回押すごとに1ステップ進みます）</p>
 <div id="keyBox">
   <label>デバッグキー</label><input id="keyInput" placeholder="?key= でも指定できます">
@@ -30,8 +31,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:#17171f;padding:8px;bor
   <button onclick="stopWatch()">監視を止める</button>
 </div>
 <div>
-  <button onclick="makeTestRoom('wolf')">テストルームを作成（ウルフ）</button>
-  <button onclick="makeTestRoom('elf')">テストルームを作成（エルフ）</button>
+  <button onclick="makeTestRoom()">テストルームを作成（<span id="flavorName">ワードウルフ</span>固定）</button>
   <button onclick="addBots()">ボットを追加（4人）</button>
   <button class="primary" onclick="allAct()">全員分を自動で進める</button>
   <button onclick="botsAct()">ボットだけ行動させる</button>
@@ -39,6 +39,12 @@ pre{white-space:pre-wrap;word-break:break-all;background:#17171f;padding:8px;bor
 <p id="msg" class="muted"></p>
 <div id="state"></div>
 <script>
+// このアプリのフレーバー（サーバーが window.WW_FLAVOR を注入。テストルームはこのモード固定）
+const FLAVOR = window.WW_FLAVOR || "wolf";
+const FLAVOR_NAME = FLAVOR === "elf" ? "ワードエルフ" : "ワードウルフ";
+document.title = `${FLAVOR_NAME}｜開発者デバッグ`;
+document.getElementById("dbgTitle").textContent = `🛠 ${FLAVOR_NAME} 開発者デバッグ`;
+document.getElementById("flavorName").textContent = FLAVOR_NAME;
 let KEY = new URLSearchParams(location.search).get("key") || localStorage.getItem("ww_debug_key") || "";
 let code = "", timer = null;
 if (KEY) { localStorage.setItem("ww_debug_key", KEY); document.getElementById("keyBox").style.display = "none"; }
@@ -51,11 +57,11 @@ async function api(path, method = "GET", body) {
   if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
   return j;
 }
-async function makeTestRoom(mode) {
+async function makeTestRoom() {
   try {
-    const j = await api("/api/debug/test-room", "POST", { key: KEY, mode });
+    const j = await api("/api/debug/test-room", "POST", { key: KEY, mode: FLAVOR });
     document.getElementById("codeInput").value = j.code;
-    msg(`テストルーム ${j.code}（${mode}）を作成しました。ホスト画面はプレイヤー表のリンクから開けます`);
+    msg(`テストルーム ${j.code}（${FLAVOR_NAME}）を作成しました。ホスト画面はプレイヤー表のリンクから開けます`);
     watch();
   } catch (e) { msg(e.message, true); }
 }

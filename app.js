@@ -1,4 +1,28 @@
-// ワードウルフ フロントエンド（ポーリング同期 1.5秒）
+// ワードウルフ／ワードエルフ フロントエンド（ポーリング同期 1.5秒）
+// このアプリのフレーバーはサーバーが window.WW_FLAVOR に注入する（"wolf" | "elf"、既定 wolf）
+const APP_FLAVOR = window.WW_FLAVOR || "wolf";
+const IS_ELF = APP_FLAVOR === "elf";
+const FLAVOR_INFO = {
+  wolf: {
+    emoji: "🐺", name: "ワードウルフ", title: "ワードウルフ｜オンライン対戦",
+    sub: "みんなと少しだけ違うお題を持つ「ウルフ」を探せ！",
+    footer: "3〜12人／市民勝利は市民全員+1点、ウルフ勝利はウルフ全員+2点",
+    otherUrl: "https://wordelf.goonruntongue.workers.dev", otherEmoji: "🧝", otherName: "ワードエルフ",
+  },
+  elf: {
+    emoji: "🧝", name: "ワードエルフ", title: "ワードエルフ｜協力型",
+    sub: "エルフだけが知る「本当のお題」を、みんなで探して当てよう！",
+    footer: "3〜12人／協力型：大成功で全員+2点、成功で全員+1点＋個人ボーナス",
+    otherUrl: "https://wordwolf.goonruntongue.workers.dev", otherEmoji: "🐺", otherName: "ワードウルフ",
+  },
+};
+const FI = FLAVOR_INFO[APP_FLAVOR] || FLAVOR_INFO.wolf;
+(function applyFlavorChrome() {
+  const h1 = document.querySelector("header h1"); if (h1) h1.textContent = `${FI.emoji} ${FI.name}`;
+  const sub = document.querySelector("header .sub"); if (sub) sub.textContent = FI.sub;
+  const ft = document.querySelector("footer small"); if (ft) ft.textContent = FI.footer;
+  document.title = FI.title;
+})();
 const app = document.getElementById("app");
 const THEMES = ["それを使う／行く頻度は？","どんな場面で使う？","好きなところ・嫌いなところは？","値段のイメージは？","子どもの頃の思い出は？","最近いつ使った／行った？","一緒に使うものは？","色や形のイメージは？（お題そのものは言わない）","誰におすすめしたい？","ないと困る度は10点中何点？"];
 let S = JSON.parse(localStorage.getItem("ww_session") || "null"); // {code, token, name}
@@ -17,9 +41,8 @@ function saveSession() { S ? localStorage.setItem("ww_session", JSON.stringify(S
 async function createRoom() {
   const name = document.getElementById("name").value.trim(); if (!name) return alert("名前を入力してください");
   const password = document.getElementById("createPass").value.trim();
-  const mode = document.querySelector('input[name="gamemode"]:checked')?.value || "wolf";
   try {
-    const j = await api("/api/rooms", "POST", { name, password: password || undefined, mode });
+    const j = await api("/api/rooms", "POST", { name, password: password || undefined, mode: APP_FLAVOR });
     S = { code: j.code, token: j.token, name }; saveSession(); startPolling();
   } catch (e) { alert(e.message); }
 }
@@ -47,18 +70,18 @@ function leave() { S = null; view = null; saveSession(); clearInterval(pollTimer
 function renderTop() {
   const q = new URLSearchParams(location.search).get("room") || "";
   app.innerHTML = `<div class="card">
+    <p class="center">${FI.emoji} <b>${FI.name}（${IS_ELF ? "協力型" : "対立型"}）</b></p>
+    <p class="small muted center">${IS_ELF ? "エルフ1人だけが「本当のお題」を知っています。みんなで話してエルフを見つけ、最後に全員で本当のお題を当てる協力ゲームです。" : "少数派（ウルフ）だけ少し違うお題を持っています。話し合いでウルフを見つけましょう。"}</p>
     <label>あなたの名前</label><input id="name" placeholder="例：むらかみ" maxlength="20">
     <label>合言葉（任意・ルームを作るとき）</label><input id="createPass" placeholder="空欄なら合言葉なし" maxlength="50">
-    <label>ゲームモード</label>
-    <label style="display:block"><input type="radio" name="gamemode" value="wolf" checked style="width:auto"> 🐺 ワードウルフ（対立型）</label>
-    <label style="display:block"><input type="radio" name="gamemode" value="elf" style="width:auto"> 🧝 ワードエルフ（協力型）</label>
     <button onclick="createRoom()">ルームを作る（ホスト）</button>
     <hr><label>ルームコード（6桁）</label><input id="code" inputmode="numeric" placeholder="123456" maxlength="6" value="${esc(q)}">
     <label>合言葉（必要な場合）</label><input id="joinPass" placeholder="合言葉つきルームは入力" maxlength="50">
     <button class="secondary" onclick="joinRoom()">コードで参加</button>
     <hr><button class="secondary" onclick="startPassSetup()">📱 1台で回して遊ぶ</button>
     <button class="secondary" onclick="openIntro()">🎬 イントロ・あそびかた</button>
-    <p class="small muted">その場に集まったみんなで遊ぶのが基本。リンクを送ればリモート参加もできます。</p></div>`;
+    <p class="small muted">その場に集まったみんなで遊ぶのが基本。リンクを送ればリモート参加もできます。</p>
+    <p class="small muted center">${FI.otherEmoji} もう一方のゲームはこちら → <a href="${FI.otherUrl}">${FI.otherName}</a></p></div>`;
 }
 function playerList(v, extra = "") {
   return `<ul class="players">${v.players.map(p => `<li><span>${esc(p.name)} ${p.isHost ? '<span class="badge">ホスト</span>' : ""} ${extra === "vote" && p.hasVoted ? "✅" : ""}</span><span>${p.score}点</span></li>`).join("")}</ul>`;
@@ -161,19 +184,17 @@ setInterval(updateTimer, 1000);
 function startPassSetup() {
   pass = { step: "setup" };
   app.innerHTML = `<div class="card"><h2>1台で回して遊ぶ</h2>
-    <label>ゲームモード</label>
-    <label style="display:block"><input type="radio" name="passmode" value="wolf" checked style="width:auto"> 🐺 ワードウルフ（対立型）</label>
-    <label style="display:block"><input type="radio" name="passmode" value="elf" style="width:auto"> 🧝 ワードエルフ（協力型）</label>
+    <p class="center">${FI.emoji} <b>${FI.name}（${IS_ELF ? "協力型" : "対立型"}）</b></p>
     <label>人数（3〜12）</label><input id="pcount" type="number" min="3" max="12" value="5">
-    <label>ウルフの数（ウルフモード用）</label><input id="pwolf" type="number" min="1" value="1">
+    ${IS_ELF ? `<p class="small muted">🧝 エルフは常に1人です</p><input id="pwolf" type="hidden" value="1">` : `<label>ウルフの数</label><input id="pwolf" type="number" min="1" value="1">`}
     <label>名前（カンマ区切り・空欄なら自動）</label><input id="pnames" placeholder="A,B,C,D,E">
     <button onclick="beginPass()">割り当てを作る</button>
     <button class="secondary" onclick="pass=null;renderTop()">戻る</button></div>`;
 }
 async function beginPass(namesOverride) {
   const count = Number(document.getElementById("pcount")?.value || pass.count);
-  const wolf = Number(document.getElementById("pwolf")?.value || pass.wolfCount);
-  const mode = document.querySelector('input[name="passmode"]:checked')?.value || pass.mode || "wolf";
+  const wolf = Number(document.getElementById("pwolf")?.value || pass.wolfCount || 1);
+  const mode = APP_FLAVOR;
   let names = namesOverride || (document.getElementById("pnames")?.value || "").split(",").map(s => s.trim()).filter(Boolean);
   while (names.length < count) names.push(`プレイヤー${names.length + 1}`);
   const j = await api("/api/pass-round", "POST", { count, wolfCount: wolf, mode });
@@ -292,7 +313,7 @@ const INTRO_VIDEOS = {
   elf: { portrait: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf.mp4", wide: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf-wide.mp4" },
 };
 // 縦長・横長の2本を用意し、画面の向き（CSSメディアクエリ）で表示を切り替える。読み込むのは表示中の一方だけ。
-const introVideoTag = kind => `<video class="intro-video v-portrait" muted loop playsinline controls preload="none" poster="icon-512.png" data-intro-video data-orient="portrait" data-src="${INTRO_VIDEOS[kind].portrait}"></video><video class="intro-video v-wide" muted loop playsinline controls preload="none" poster="icon-512.png" data-intro-video data-orient="wide" data-src="${INTRO_VIDEOS[kind].wide}"></video><p class="small muted center">🔊 動画の音量ボタンで、ナレーションが聞けます</p>`;
+const introVideoTag = kind => `<video class="intro-video v-portrait" muted loop playsinline controls preload="none" poster="icon-${APP_FLAVOR}-512.png" data-intro-video data-orient="portrait" data-src="${INTRO_VIDEOS[kind].portrait}"></video><video class="intro-video v-wide" muted loop playsinline controls preload="none" poster="icon-${APP_FLAVOR}-512.png" data-intro-video data-orient="wide" data-src="${INTRO_VIDEOS[kind].wide}"></video><p class="small muted center">🔊 動画の音量ボタンで、ナレーションが聞けます</p>`;
 function syncIntroVideos() {
   const mount = document.getElementById("introMount"); if (!mount) return;
   const wide = window.matchMedia("(orientation: landscape)").matches;
@@ -308,16 +329,23 @@ window.matchMedia("(orientation: landscape)").addEventListener?.("change", () =>
   const el = document.getElementById("intro");
   if (el && !el.hidden) syncIntroVideos();
 });
-const INTRO_SLIDES = [
+// 最終スライド（共通）：もう一方のアプリへのリンク付き
+const introFinalSlide = () => ({
+  html: `<div class="intro-slide-inner center">
+    <div class="intro-final-emoji floaty">${FI.emoji}</div>
+    <h2 class="intro-title pop-in">準備はOK？</h2>
+    <p class="intro-lead fade-up">ルームを作ってコードを共有すれば、<br>すぐに始められます（3〜12人）。</p>
+    <button onclick="closeIntro()">🎮 さっそくはじめる</button>
+    <button class="secondary" onclick="introGo(0)">最初から見る</button>
+    <p class="fade-up">${FI.otherEmoji} もう一方のゲームはこちら → <a href="${FI.otherUrl}">${FI.otherName}</a></p>
+    <p class="small muted">このイントロは、トップ画面の「🎬 イントロ・あそびかた」からいつでも見られます。</p></div>`
+});
+const WOLF_INTRO_SLIDES = [
   { // 1. 表紙（ウルフ）
     html: `<div class="intro-slide-inner center">${introVideoTag("wolf")}
       <h2 class="intro-title pop-in">🐺 ワードウルフ</h2>
       <p class="intro-lead fade-up">みんなと少しだけ違うお題を持つ<br>「ウルフ」を探すゲームです。</p>
-      <div class="row">
-        <button onclick="introGo(1)">🐺 ウルフの説明</button>
-        <button class="secondary" onclick="introGo(5)">🧝 エルフの説明</button>
-      </div>
-      <p class="small muted">まずは「つぎへ」でもOK。そのまま読み進められます。</p></div>`
+      <p class="small muted">「つぎへ」で読み進められます。</p></div>`
   },
   { // 2. ウルフ説明1：お題が配られる
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">① お題が配られます</h2>
@@ -347,16 +375,18 @@ const INTRO_SLIDES = [
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">④ 得点</h2>
       <div class="intro-score pop-in"><span>🎉 市民の勝ち</span><b>市民全員 +1点</b></div>
       <div class="intro-score wolf-score pop-in" style="animation-delay:.25s"><span>🐺 ウルフの勝ち</span><b>ウルフ全員 +2点</b></div>
-      <p class="intro-lead fade-up">スコアはラウンドをまたいで累積。<br>何回も遊んで、合計点を競いましょう。</p>
-      <p class="fade-up">つぎは協力型の「ワードエルフ」編です <span class="sparkle">✦</span></p></div>`
+      <p class="intro-lead fade-up">スコアはラウンドをまたいで累積。<br>何回も遊んで、合計点を競いましょう。</p></div>`
   },
-  { // 6. エルフ表紙
+  introFinalSlide(),
+];
+const ELF_INTRO_SLIDES = [
+  { // 1. エルフ表紙
     html: `<div class="intro-slide-inner center">${introVideoTag("elf")}
       <h2 class="intro-title pop-in">🧝 ワードエルフ</h2>
       <p class="intro-lead fade-up">こちらは<b>協力型</b>。<br>エルフは敵ではなく、みんなの味方です。</p>
       <p class="fade-up">エルフを見つけて、全員でゴールを目指しましょう。</p></div>`
   },
-  { // 7. エルフ説明1：本当のお題
+  { // 2. エルフ説明1：本当のお題
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">① エルフだけが本当のお題</h2>
       <div class="intro-cards">
         <div class="mini-card deal dim" style="animation-delay:.05s">かき氷</div>
@@ -367,13 +397,13 @@ const INTRO_SLIDES = [
       <p class="intro-lead fade-up"><b>エルフ1人だけ</b>が「本当のお題」を持ち、<br>他の全員は少しズレたお題です。</p>
       <p class="fade-up">自分がエルフかどうかは、やっぱり分かりません。</p></div>`
   },
-  { // 8. エルフ説明2：エルフを探す
+  { // 3. エルフ説明2：エルフを探す
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">② 話し合ってエルフを探す</h2>
       <div class="intro-bubbles"><span class="bubble pop" style="animation-delay:.1s">冷たくて甘い</span><span class="bubble pop" style="animation-delay:.4s">コーンに乗る？</span><span class="bubble pop" style="animation-delay:.7s">🔍 この人かも…</span></div>
       <p class="intro-lead fade-up">会話のズレを手がかりに、<br>投票で「エルフだと思う人」を指名します。</p>
       <p class="fade-up">見つけてもらうことは、エルフにとっても嬉しいこと。<br>疑うのではなく、<b>信じて探す</b>ゲームです。</p></div>`
   },
-  { // 9. エルフ説明3：4択予想と得点
+  { // 4. エルフ説明3：4択予想と得点
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">③ 全員で本当のお題を当てる</h2>
       <div class="intro-choices"><span class="choice-chip pop" style="animation-delay:.1s">アイスクリーム</span><span class="choice-chip pop" style="animation-delay:.3s">かき氷</span><span class="choice-chip pop" style="animation-delay:.5s">プリン</span><span class="choice-chip pop" style="animation-delay:.7s">ゼリー</span></div>
       <p class="intro-lead fade-up">エルフ以外の全員が、4択から最終予想。<br>見つかったエルフは<b>ヒントを出してOK</b>です。</p>
@@ -381,16 +411,9 @@ const INTRO_SLIDES = [
       <div class="intro-score pop-in" style="animation-delay:.25s"><span>🎉 成功（正解）</span><b>全員 +1点</b></div>
       <p class="small fade-up">さらに、エルフを見つけた人・予想を当てた人には<b>個人ボーナス+1</b>（上手に誘導したエルフにも+1）！</p></div>`
   },
-  { // 10. 最終枚
-    html: `<div class="intro-slide-inner center">
-      <div class="intro-final-emoji floaty">🐺🧝</div>
-      <h2 class="intro-title pop-in">準備はOK？</h2>
-      <p class="intro-lead fade-up">ルームを作ってコードを共有すれば、<br>すぐに始められます（3〜12人）。</p>
-      <button onclick="closeIntro()">🎮 さっそくはじめる</button>
-      <button class="secondary" onclick="introGo(0)">最初から見る</button>
-      <p class="small muted">このイントロは、トップ画面の「🎬 イントロ・あそびかた」からいつでも見られます。</p></div>`
-  },
+  introFinalSlide(),
 ];
+const INTRO_SLIDES = IS_ELF ? ELF_INTRO_SLIDES : WOLF_INTRO_SLIDES;
 let introIdx = 0;
 function renderIntro() {
   const mount = document.getElementById("introMount");
@@ -403,7 +426,7 @@ function renderIntro() {
   document.getElementById("introNext").style.visibility = introIdx === INTRO_SLIDES.length - 1 ? "hidden" : "visible";
   // 動画の読み込み失敗時はポスター画像に差し替える
   mount.querySelectorAll("video[data-intro-video]").forEach(vid => {
-    const toImg = () => { const img = document.createElement("img"); img.className = "intro-video"; img.src = "icon-512.png"; img.alt = "ワードウルフ"; vid.replaceWith(img); };
+    const toImg = () => { const img = document.createElement("img"); img.className = "intro-video"; img.src = `icon-${APP_FLAVOR}-512.png`; img.alt = FI.name; vid.replaceWith(img); };
     vid.addEventListener("error", toImg);
   });
   syncIntroVideos();

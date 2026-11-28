@@ -1,10 +1,11 @@
-// ワードウルフ Service Worker
+// ワードウルフ／ワードエルフ Service Worker
 // 静的資産は cache-first、/api/ は絶対にキャッシュしない（network-only）
-const CACHE = "wordwolf-v1";
+// キャッシュ名の __FLAVOR__ は配信時（worker.js / server.mjs）にフレーバーへ置換される
+const CACHE = "wordwolf-v3-__FLAVOR__";
 const ASSETS = [
   "./", "index.html", "style.css", "app.js", "manifest.webmanifest",
-  "icon-192.png", "icon-512.png", "icon-512-maskable.png",
-  "apple-touch-icon.png", "favicon-32.png", "icon-master.png",
+  "icon-__FLAVOR__-192.png", "icon-__FLAVOR__-512.png", "icon-__FLAVOR__-512-maskable.png",
+  "icon-__FLAVOR__-180.png", "icon-__FLAVOR__-32.png",
 ];
 
 self.addEventListener("install", (e) => {

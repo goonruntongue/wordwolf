@@ -13,14 +13,11 @@ const textFiles = {
   "sw.js": "text/javascript; charset=utf-8",
   "debug.html": "text/html; charset=utf-8",
 };
-const binFiles = {
-  "icon-master.png": "image/png",
-  "icon-192.png": "image/png",
-  "icon-512.png": "image/png",
-  "icon-512-maskable.png": "image/png",
-  "apple-touch-icon.png": "image/png",
-  "favicon-32.png": "image/png",
-};
+// アイコンはフレーバー別セット（wolf / elf）を両方埋め込む。マスター画像は容量のため含めない
+const binFiles = {};
+for (const f of ["wolf", "elf"]) {
+  for (const s of ["192", "512", "512-maskable", "180", "32"]) binFiles[`icon-${f}-${s}.png`] = "image/png";
+}
 const out = {};
 for (const [name, type] of Object.entries(textFiles)) out[name] = { type, body: await readFile(join(DIR, name), "utf8") };
 for (const [name, type] of Object.entries(binFiles)) out[name] = { type, base64: (await readFile(join(DIR, name))).toString("base64") };

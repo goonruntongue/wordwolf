@@ -2,6 +2,7 @@
 import { ASSETS } from "./assets.js";
 import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct, addBots, debugAllAct } from "./game.js";
 import { DEBUG_KEY } from "./debug-config.js";
+import { FLAVOR, flavorizeHtml, flavorizeManifest, flavorizeSw } from "./flavor.js";
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
 
@@ -14,13 +15,13 @@ export class RoomDO {
     try {
       if (path === "/init" && req.method === "POST") {
         const b = await req.json();
-        const { room, host } = newRoom(b.code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password, mode: b.mode });
+        const { room, host } = newRoom(b.code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password, mode: FLAVOR });
         await this.save(room);
         return json({ code: room.code, playerId: host.id, token: host.token });
       }
       if (path === "/debug-init" && req.method === "POST") {
         const b = await req.json();
-        const { room, host } = newRoom(b.code, "デバッグホスト", { mode: b.mode });
+        const { room, host } = newRoom(b.code, "デバッグホスト", { mode: FLAVOR });
         const bots = [];
         for (let i = 1; i <= 4; i++) { const bot = makePlayer(`ボット${i}`, true); room.players.push(bot); bots.push(bot); }
         await this.save(room);
@@ -90,7 +91,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url); const path = url.pathname;
     if (path === "/api/pass-round" && req.method === "POST") {
-      const b = await req.json().catch(() => ({})); return json(passRound(b.count, b.wolfCount, b.mode));
+      const b = await req.json().catch(() => ({})); return json(passRound(b.count, b.wolfCount, FLAVOR));
     }
     // ---- 開発者用デバッグAPI（キー必須） ----
     if (path === "/api/debug/test-room" && req.method === "POST") {
@@ -98,7 +99,7 @@ export default {
       if (b.key !== DEBUG_KEY) return json({ error: "debug key が違います" }, 401);
       const code = String(Math.floor(100000 + Math.random() * 900000));
       const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-      return stub.fetch("https://do/debug-init", { method: "POST", body: JSON.stringify({ code, mode: b.mode }) });
+      return stub.fetch("https://do/debug-init", { method: "POST", body: JSON.stringify({ code, mode: FLAVOR }) });
     }
     const dm = path.match(/^\/api\/debug\/rooms\/(\d{6})(?:\/(bots-act|add-bots|all-act))?$/);
     if (dm) {
@@ -136,6 +137,10 @@ export default {
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new Response(bytes, { headers: { "Content-Type": asset.type } });
     }
-    return new Response(asset.body, { headers: { "Content-Type": asset.type } });
+    let body = asset.body;
+    if (name === "index.html" || name === "debug.html") body = flavorizeHtml(body, name);
+    else if (name === "manifest.webmanifest") body = flavorizeManifest(body);
+    else if (name === "sw.js") body = flavorizeSw(body);
+    return new Response(body, { headers: { "Content-Type": asset.type } });
   },
 };

@@ -5,6 +5,7 @@ import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct, addBots, debugAllAct } from "./game.js";
 import { DEBUG_KEY } from "./debug-config.js";
+import { FLAVOR, flavorizeHtml, flavorizeManifest, flavorizeSw } from "./flavor.js";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
@@ -20,14 +21,14 @@ const server = http.createServer(async (req, res) => {
   const path = url.pathname;
   try {
     if (path === "/api/pass-round" && req.method === "POST") {
-      const b = await body(req); return send(res, 200, passRound(b.count, b.wolfCount, b.mode));
+      const b = await body(req); return send(res, 200, passRound(b.count, b.wolfCount, FLAVOR));
     }
     // ---- 開発者用デバッグAPI（キー必須） ----
     if (path === "/api/debug/test-room" && req.method === "POST") {
       const b = await body(req);
       if (b.key !== DEBUG_KEY) return send(res, 401, { error: "debug key が違います" });
       const code = newCode();
-      const { room, host } = newRoom(code, "デバッグホスト", { mode: b.mode });
+      const { room, host } = newRoom(code, "デバッグホスト", { mode: FLAVOR });
       const bots = [];
       for (let i = 1; i <= 4; i++) { const bot = makePlayer(`ボット${i}`, true); room.players.push(bot); bots.push(bot); }
       rooms.set(code, room);
@@ -59,7 +60,7 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       if (!b.name) return send(res, 400, { error: "名前を入力してください" });
       const code = newCode();
-      const { room, host } = newRoom(code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password, mode: b.mode });
+      const { room, host } = newRoom(code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password, mode: FLAVOR });
       rooms.set(code, room);
       return send(res, 200, { code, playerId: host.id, token: host.token });
     }
@@ -100,8 +101,11 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/api/")) return send(res, 404, { error: "not found" });
     // 静的ファイル（words.js / game.js はサーバー側専用なので配信しない）
     const name = path === "/" ? "index.html" : path.slice(1);
-    if (["words.js", "game.js", "server.mjs", "worker.js", "assets.js", "debug-config.js"].includes(name)) return send(res, 404, "not found");
-    const data = await readFile(join(DIR, name));
+    if (["words.js", "game.js", "server.mjs", "worker.js", "assets.js", "debug-config.js", "flavor.js"].includes(name)) return send(res, 404, "not found");
+    let data = await readFile(join(DIR, name));
+    if (name === "index.html" || name === "debug.html") data = Buffer.from(flavorizeHtml(data.toString("utf8"), name));
+    else if (name === "manifest.webmanifest") data = Buffer.from(flavorizeManifest(data.toString("utf8")));
+    else if (name === "sw.js") data = Buffer.from(flavorizeSw(data.toString("utf8")));
     res.writeHead(200, { "Content-Type": MIME[extname(name)] || "application/octet-stream" });
     res.end(data);
   } catch (e) {
