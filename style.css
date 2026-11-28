@@ -19,7 +19,9 @@ ul.players{list-style:none;padding:0;margin:8px 0}
 ul.players li{display:flex;justify-content:space-between;padding:.4em .5em;border-bottom:1px solid #363c58}
 .badge{background:#ffcf4d;color:#221a00;border-radius:999px;padding:.1em .5em;font-size:.75rem;font-weight:700}
 .badge.wolf{background:#ff7a7a}
-.warn{background:#4a2b2b;border-color:#7a4444}
+.warn{background:rgba(255,107,107,.06);border-color:rgba(255,107,107,.20)}
+.warn b{color:#d8d3e8;font-weight:600}
+.warn p{color:#b9bdd1}
 .center{text-align:center}.muted{color:#b9bdd1}.small{font-size:.85rem}
 .row{display:flex;gap:8px}.row>*{flex:1}
 table{width:100%;border-collapse:collapse}td,th{padding:.35em .5em;border-bottom:1px solid #363c58;text-align:left}
