@@ -1,0 +1,151 @@
+// 共通ゲームロジック（server.mjs と worker.js の両方が使う）
+import { WORD_PAIRS, randomPair, defaultWolfCount, maxWolfCount, shuffle, makeReversalChoices } from "./words.js";
+
+export function uid() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+export function newRoom(code, hostName, opts = {}) {
+  const host = { id: uid(), name: String(hostName || "ホスト").slice(0, 20), token: uid() + uid(), score: 0, word: null, role: null, voteFor: null };
+  const room = {
+    code, hostId: host.id, players: [host], phase: "lobby", round: 1,
+    password: opts.password ? String(opts.password).slice(0, 50) : null,
+    wolfCountSetting: opts.wolfCount ? clampWolf(opts.wolfCount, 3) : null,
+    minutes: [3, 5, 7].includes(opts.minutes) ? opts.minutes : 5,
+    pair: null, talkEndsAt: null, exiledId: null, winner: null, reason: null,
+    reversal: null, scored: false, lastDelta: {},
+  };
+  return { room, host };
+}
+function clampWolf(w, n) { return Math.max(1, Math.min(maxWolfCount(n), Math.floor(w) || 1)); }
+
+export function findPlayer(room, token) { return room.players.find(p => p.token === token); }
+
+export function startRound(room) {
+  const n = room.players.length;
+  if (n < 3) throw new Error("3人以上でスタートできます");
+  if (n > 12) throw new Error("最大12人までです");
+  const wc = room.wolfCountSetting ? clampWolf(room.wolfCountSetting, n) : defaultWolfCount(n);
+  room.wolfCountSetting = wc;
+  room.pair = randomPair();
+  const idx = shuffle(room.players.map((_, i) => i));
+  const wolfIdx = new Set(idx.slice(0, wc));
+  room.players.forEach((p, i) => {
+    p.role = wolfIdx.has(i) ? "wolf" : "citizen";
+    p.word = p.role === "wolf" ? room.pair.wolf : room.pair.citizen;
+    p.voteFor = null;
+  });
+  room.phase = "word"; room.talkEndsAt = null; room.exiledId = null;
+  room.winner = null; room.reason = null; room.reversal = null; room.scored = false; room.lastDelta = {};
+}
+
+export function setPhase(room, phase) {
+  const allowed = { word: ["talk"], talk: ["vote"], vote: [], lobby: [], result: [], reversal: [] };
+  if (!allowed[room.phase]?.includes(phase)) throw new Error(`今のフェーズ(${room.phase})から ${phase} へは進めません`);
+  room.phase = phase;
+  if (phase === "talk") room.talkEndsAt = Date.now() + room.minutes * 60 * 1000;
+  if (phase === "vote") room.talkEndsAt = null;
+}
+
+function applyScore(room, winner, reason) {
+  if (room.scored) return;
+  room.scored = true; room.winner = winner; room.reason = reason; room.lastDelta = {};
+  for (const p of room.players) {
+    let d = 0;
+    if (winner === "citizen" && p.role === "citizen") d = 1;
+    if (winner === "wolf" && p.role === "wolf") d = 2;
+    p.score += d; room.lastDelta[p.id] = d;
+  }
+  room.phase = "result";
+}
+
+export function tallyVotes(room) {
+  const counts = {};
+  for (const p of room.players) if (p.voteFor) counts[p.voteFor] = (counts[p.voteFor] || 0) + 1;
+  const max = Math.max(...Object.values(counts));
+  const tops = Object.keys(counts).filter(id => counts[id] === max);
+  if (tops.length > 1) {
+    room.exiledId = null;
+    applyScore(room, "wolf", "tie");
+    return;
+  }
+  const exiled = room.players.find(p => p.id === tops[0]);
+  room.exiledId = exiled.id;
+  if (exiled.role === "wolf") {
+    room.phase = "reversal";
+    room.reversal = { playerId: exiled.id, choices: makeReversalChoices(room.pair), done: false, success: null, picked: null };
+  } else {
+    applyScore(room, "wolf", "citizen_exiled");
+  }
+}
+
+export function doVote(room, player, targetId) {
+  if (room.phase !== "vote") throw new Error("投票フェーズではありません");
+  if (targetId === player.id) throw new Error("自分には投票できません");
+  if (!room.players.some(p => p.id === targetId)) throw new Error("相手が見つかりません");
+  player.voteFor = targetId;
+  if (room.players.every(p => p.voteFor)) tallyVotes(room);
+}
+
+export function doReverse(room, player, word) {
+  if (room.phase !== "reversal" || !room.reversal) throw new Error("逆転チャンスではありません");
+  if (room.reversal.playerId !== player.id) throw new Error("追放されたウルフ本人だけが選べます");
+  if (!room.reversal.choices.includes(word)) throw new Error("選択肢にありません");
+  room.reversal.done = true; room.reversal.picked = word;
+  const success = word === room.pair.citizen;
+  room.reversal.success = success;
+  applyScore(room, success ? "wolf" : "citizen", success ? "reversal_success" : "reversal_fail");
+}
+
+export function nextRound(room) {
+  if (room.phase !== "result") throw new Error("結果フェーズでのみ次へ進めます");
+  room.phase = "lobby"; room.round += 1; room.pair = null; room.talkEndsAt = null;
+  room.exiledId = null; room.winner = null; room.reason = null; room.reversal = null; room.scored = false; room.lastDelta = {};
+  for (const p of room.players) { p.word = null; p.role = null; p.voteFor = null; }
+}
+
+export function publicView(room, token) {
+  const me = token ? findPlayer(room, token) : null;
+  const inGame = ["word", "talk", "vote", "reversal"].includes(room.phase);
+  const view = {
+    code: room.code, phase: room.phase, round: room.round, hostId: room.hostId,
+    hasPassword: !!room.password,
+    isHost: me ? me.id === room.hostId : false,
+    me: me ? { id: me.id, name: me.name } : null,
+    minutes: room.minutes,
+    wolfCount: room.wolfCountSetting ?? (room.players.length ? defaultWolfCount(room.players.length) : 1),
+    maxWolf: maxWolfCount(Math.max(3, room.players.length)),
+    talkEndsAt: room.phase === "talk" ? room.talkEndsAt : null,
+    votedCount: room.players.filter(p => p.voteFor).length,
+    playerCount: room.players.length,
+    players: room.players.map(p => ({ id: p.id, name: p.name, score: p.score, isHost: p.id === room.hostId, hasVoted: !!p.voteFor })),
+    myWord: me && inGame ? me.word : null,
+    category: me && inGame && room.pair ? room.pair.category : null,
+    myVote: me ? me.voteFor : null,
+  };
+  // 合言葉そのものはホスト本人にだけ返す（他の参加者には hasPassword のみ）
+  if (me && me.id === room.hostId) view.password = room.password;
+  if (room.phase === "reversal" && room.reversal) {
+    view.reversal = { playerId: room.reversal.playerId, playerName: room.players.find(p => p.id === room.reversal.playerId)?.name };
+    if (me && me.id === room.reversal.playerId) view.reversal.choices = room.reversal.choices;
+  }
+  if (room.phase === "result") {
+    view.result = {
+      winner: room.winner, reason: room.reason, exiledId: room.exiledId,
+      exiledName: room.players.find(p => p.id === room.exiledId)?.name || null,
+      citizenWord: room.pair?.citizen, wolfWord: room.pair?.wolf, category: room.pair?.category,
+      reversal: room.reversal ? { success: room.reversal.success, picked: room.reversal.picked, playerId: room.reversal.playerId } : null,
+      delta: room.lastDelta,
+      players: room.players.map(p => ({ id: p.id, name: p.name, word: p.word, role: p.role, score: p.score, delta: room.lastDelta[p.id] || 0 })),
+    };
+  }
+  return view;
+}
+
+export function passRound(count, wolfCount) {
+  const n = Math.max(3, Math.min(12, Math.floor(count) || 3));
+  const wc = wolfCount ? clampWolf(wolfCount, n) : defaultWolfCount(n);
+  const pair = randomPair();
+  const roles = shuffle([...Array(wc).fill("wolf"), ...Array(n - wc).fill("citizen")]);
+  return { category: pair.category, assignments: roles.map(role => ({ role, word: role === "wolf" ? pair.wolf : pair.citizen })), reversalChoices: makeReversalChoices(pair), citizenWord: pair.citizen, wolfWord: pair.wolf };
+}
+export { WORD_PAIRS };

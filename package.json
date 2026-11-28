@@ -1,0 +1,1 @@
+{"description":"オンライン対戦型ワードウルフ","name":"wordwolf","private":true,"scripts":{"build":"node build-assets.mjs","deploy":"node build-assets.mjs && wrangler deploy","start":"node server.mjs"},"type":"module","version":"1.0.0"}

@@ -1,0 +1,77 @@
+// 依存なし Node.js ローカルサーバー（静的配信 + /api） ポート8787
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, nextRound, publicView, passRound, uid } from "./game.js";
+
+const DIR = dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 8787;
+const rooms = new Map();
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".json": "application/json", ".md": "text/plain; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".webmanifest": "application/manifest+json" };
+
+function send(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }); res.end(b); }
+async function body(req) { let s = ""; for await (const c of req) s += c; try { return JSON.parse(s || "{}"); } catch { return {}; } }
+function newCode() { let c; do { c = String(Math.floor(100000 + Math.random() * 900000)); } while (rooms.has(c)); return c; }
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  const path = url.pathname;
+  try {
+    if (path === "/api/pass-round" && req.method === "POST") {
+      const b = await body(req); return send(res, 200, passRound(b.count, b.wolfCount));
+    }
+    if (path === "/api/rooms" && req.method === "POST") {
+      const b = await body(req);
+      if (!b.name) return send(res, 400, { error: "名前を入力してください" });
+      const code = newCode();
+      const { room, host } = newRoom(code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password });
+      rooms.set(code, room);
+      return send(res, 200, { code, playerId: host.id, token: host.token });
+    }
+    const m = path.match(/^\/api\/rooms\/(\d{6})(?:\/(join|start|vote|reverse|next|phase|settings))?$/);
+    if (m) {
+      const room = rooms.get(m[1]);
+      if (!room) return send(res, 404, { error: "ルームが見つかりません" });
+      const action = m[2];
+      if (req.method === "GET" && !action) return send(res, 200, publicView(room, url.searchParams.get("token")));
+      if (req.method !== "POST") return send(res, 405, { error: "method" });
+      const b = await body(req);
+      if (action === "join") {
+        if (room.phase !== "lobby") return send(res, 400, { error: "ゲーム進行中は参加できません" });
+        if (room.players.length >= 12) return send(res, 400, { error: "満員です（12人まで）" });
+        if (!b.name) return send(res, 400, { error: "名前を入力してください" });
+        if (room.password && b.password !== room.password) return send(res, 400, { error: "合言葉が違います" });
+        const p = { id: uid(), name: String(b.name).slice(0, 20), token: uid() + uid(), score: 0, word: null, role: null, voteFor: null };
+        room.players.push(p);
+        return send(res, 200, { code: room.code, playerId: p.id, token: p.token });
+      }
+      const player = findPlayer(room, b.token);
+      if (!player) return send(res, 401, { error: "認証エラー（token）" });
+      const hostOnly = ["start", "next", "phase", "settings"].includes(action);
+      if (hostOnly && player.id !== room.hostId) return send(res, 403, { error: "ホストのみ操作できます" });
+      if (action === "start") startRound(room);
+      else if (action === "vote") doVote(room, player, b.targetId);
+      else if (action === "reverse") doReverse(room, player, b.word);
+      else if (action === "next") nextRound(room);
+      else if (action === "phase") setPhase(room, b.phase);
+      else if (action === "settings") {
+        if (room.phase !== "lobby") return send(res, 400, { error: "ロビーでのみ変更できます" });
+        if (b.wolfCount) room.wolfCountSetting = Math.max(1, Math.min(Math.floor((room.players.length - 1) / 2) || 1, b.wolfCount));
+        if ([3, 5, 7].includes(b.minutes)) room.minutes = b.minutes;
+      } else return send(res, 404, { error: "unknown action" });
+      return send(res, 200, publicView(room, b.token));
+    }
+    if (path.startsWith("/api/")) return send(res, 404, { error: "not found" });
+    // 静的ファイル（words.js / game.js はサーバー側専用なので配信しない）
+    const name = path === "/" ? "index.html" : path.slice(1);
+    if (["words.js", "game.js", "server.mjs", "worker.js", "assets.js"].includes(name)) return send(res, 404, "not found");
+    const data = await readFile(join(DIR, name));
+    res.writeHead(200, { "Content-Type": MIME[extname(name)] || "application/octet-stream" });
+    res.end(data);
+  } catch (e) {
+    if (e.code === "ENOENT") { res.writeHead(404); return res.end("not found"); }
+    return send(res, 400, { error: e.message || "error" });
+  }
+});
+server.listen(PORT, () => console.log(`Wordwolf local server: http://localhost:${PORT}`));
