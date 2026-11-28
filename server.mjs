@@ -3,7 +3,8 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, nextRound, publicView, passRound, uid } from "./game.js";
+import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct } from "./game.js";
+import { DEBUG_KEY } from "./debug-config.js";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
@@ -19,17 +20,45 @@ const server = http.createServer(async (req, res) => {
   const path = url.pathname;
   try {
     if (path === "/api/pass-round" && req.method === "POST") {
-      const b = await body(req); return send(res, 200, passRound(b.count, b.wolfCount));
+      const b = await body(req); return send(res, 200, passRound(b.count, b.wolfCount, b.mode));
+    }
+    // ---- 開発者用デバッグAPI（キー必須） ----
+    if (path === "/api/debug/test-room" && req.method === "POST") {
+      const b = await body(req);
+      if (b.key !== DEBUG_KEY) return send(res, 401, { error: "debug key が違います" });
+      const code = newCode();
+      const { room, host } = newRoom(code, "デバッグホスト", { mode: b.mode });
+      const bots = [];
+      for (let i = 1; i <= 4; i++) { const bot = makePlayer(`ボット${i}`, true); room.players.push(bot); bots.push(bot); }
+      rooms.set(code, room);
+      const brief = p => ({ name: p.name, playerId: p.id, token: p.token });
+      return send(res, 200, { code, host: brief(host), bots: bots.map(brief) });
+    }
+    const dm = path.match(/^\/api\/debug\/rooms\/(\d{6})(?:\/(bots-act))?$/);
+    if (dm) {
+      const room = rooms.get(dm[1]);
+      if (req.method === "GET" && !dm[2]) {
+        if (url.searchParams.get("key") !== DEBUG_KEY) return send(res, 401, { error: "debug key が違います" });
+        if (!room) return send(res, 404, { error: "ルームが見つかりません" });
+        return send(res, 200, debugView(room));
+      }
+      if (req.method === "POST" && dm[2] === "bots-act") {
+        const b = await body(req);
+        if (b.key !== DEBUG_KEY) return send(res, 401, { error: "debug key が違います" });
+        if (!room) return send(res, 404, { error: "ルームが見つかりません" });
+        botsAct(room);
+        return send(res, 200, debugView(room));
+      }
     }
     if (path === "/api/rooms" && req.method === "POST") {
       const b = await body(req);
       if (!b.name) return send(res, 400, { error: "名前を入力してください" });
       const code = newCode();
-      const { room, host } = newRoom(code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password });
+      const { room, host } = newRoom(code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password, mode: b.mode });
       rooms.set(code, room);
       return send(res, 200, { code, playerId: host.id, token: host.token });
     }
-    const m = path.match(/^\/api\/rooms\/(\d{6})(?:\/(join|start|vote|reverse|next|phase|settings))?$/);
+    const m = path.match(/^\/api\/rooms\/(\d{6})(?:\/(join|start|vote|reverse|guess|next|phase|settings))?$/);
     if (m) {
       const room = rooms.get(m[1]);
       if (!room) return send(res, 404, { error: "ルームが見つかりません" });
@@ -42,7 +71,7 @@ const server = http.createServer(async (req, res) => {
         if (room.players.length >= 12) return send(res, 400, { error: "満員です（12人まで）" });
         if (!b.name) return send(res, 400, { error: "名前を入力してください" });
         if (room.password && b.password !== room.password) return send(res, 400, { error: "合言葉が違います" });
-        const p = { id: uid(), name: String(b.name).slice(0, 20), token: uid() + uid(), score: 0, word: null, role: null, voteFor: null };
+        const p = makePlayer(b.name);
         room.players.push(p);
         return send(res, 200, { code: room.code, playerId: p.id, token: p.token });
       }
@@ -53,6 +82,7 @@ const server = http.createServer(async (req, res) => {
       if (action === "start") startRound(room);
       else if (action === "vote") doVote(room, player, b.targetId);
       else if (action === "reverse") doReverse(room, player, b.word);
+      else if (action === "guess") doGuess(room, player, b.word);
       else if (action === "next") nextRound(room);
       else if (action === "phase") setPhase(room, b.phase);
       else if (action === "settings") {
@@ -65,7 +95,7 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/api/")) return send(res, 404, { error: "not found" });
     // 静的ファイル（words.js / game.js はサーバー側専用なので配信しない）
     const name = path === "/" ? "index.html" : path.slice(1);
-    if (["words.js", "game.js", "server.mjs", "worker.js", "assets.js"].includes(name)) return send(res, 404, "not found");
+    if (["words.js", "game.js", "server.mjs", "worker.js", "assets.js", "debug-config.js"].includes(name)) return send(res, 404, "not found");
     const data = await readFile(join(DIR, name));
     res.writeHead(200, { "Content-Type": MIME[extname(name)] || "application/octet-stream" });
     res.end(data);

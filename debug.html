@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ワードウルフ｜開発者デバッグ</title>
+<style>
+body{font-family:monospace,sans-serif;margin:0;background:#101018;color:#e8e8f0;padding:10px;font-size:14px}
+h1{font-size:1.1rem}
+input,button,select{font:inherit;padding:.45em .6em;margin:3px 0;border-radius:6px;border:1px solid #555;background:#1c1c28;color:#fff;width:100%;box-sizing:border-box}
+button{background:#39405e;cursor:pointer}
+button.primary{background:#7a5c00}
+table{width:100%;border-collapse:collapse;font-size:.78rem;word-break:break-all}
+td,th{border:1px solid #444;padding:3px 5px;text-align:left}
+.badge{background:#7a5c00;border-radius:4px;padding:0 4px}
+.err{color:#ff9a9a}.muted{color:#999}
+pre{white-space:pre-wrap;word-break:break-all;background:#17171f;padding:8px;border-radius:6px;font-size:.72rem}
+</style>
+</head>
+<body>
+<h1>🛠 ワードウルフ 開発者デバッグ</h1>
+<div id="keyBox">
+  <label>デバッグキー</label><input id="keyInput" placeholder="?key= でも指定できます">
+  <button onclick="saveKey()">キーを保存</button>
+</div>
+<div>
+  <label>ルームコード（6桁）</label><input id="codeInput" inputmode="numeric" maxlength="6" placeholder="123456">
+  <button class="primary" onclick="watch()">このルームを監視（2秒自動更新）</button>
+  <button onclick="stopWatch()">監視を止める</button>
+</div>
+<div>
+  <button onclick="makeTestRoom('wolf')">テストルームを作成（ウルフ）</button>
+  <button onclick="makeTestRoom('elf')">テストルームを作成（エルフ）</button>
+  <button onclick="botsAct()">ボット全員を行動させる</button>
+</div>
+<p id="msg" class="muted"></p>
+<div id="state"></div>
+<script>
+let KEY = new URLSearchParams(location.search).get("key") || localStorage.getItem("ww_debug_key") || "";
+let code = "", timer = null;
+if (KEY) { localStorage.setItem("ww_debug_key", KEY); document.getElementById("keyBox").style.display = "none"; }
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function saveKey() { KEY = document.getElementById("keyInput").value.trim(); localStorage.setItem("ww_debug_key", KEY); document.getElementById("keyBox").style.display = "none"; msg("キーを保存しました"); }
+function msg(t, isErr) { const el = document.getElementById("msg"); el.textContent = t; el.className = isErr ? "err" : "muted"; }
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+async function makeTestRoom(mode) {
+  try {
+    const j = await api("/api/debug/test-room", "POST", { key: KEY, mode });
+    document.getElementById("codeInput").value = j.code;
+    msg(`テストルーム ${j.code}（${mode}）を作成しました。ホスト画面はプレイヤー表のリンクから開けます`);
+    watch();
+  } catch (e) { msg(e.message, true); }
+}
+async function botsAct() {
+  if (!code) return msg("先にルームを監視してください", true);
+  try { const j = await api(`/api/debug/rooms/${code}/bots-act`, "POST", { key: KEY }); renderState(j); msg("ボットが行動しました"); }
+  catch (e) { msg(e.message, true); }
+}
+function watch() {
+  code = document.getElementById("codeInput").value.trim();
+  if (!code) return msg("ルームコードを入力してください", true);
+  stopWatch(); refresh(); timer = setInterval(refresh, 2000);
+}
+function stopWatch() { if (timer) clearInterval(timer); timer = null; }
+async function refresh() {
+  try { const j = await api(`/api/debug/rooms/${code}?key=${encodeURIComponent(KEY)}`); renderState(j); }
+  catch (e) { msg(e.message, true); stopWatch(); }
+}
+function renderState(j) {
+  code = j.code;
+  const rows = j.players.map(p => `<tr>
+    <td>${esc(p.name)}${p.isHost ? ' <span class="badge">ホスト</span>' : ""}${p.isBot ? ' <span class="badge">BOT</span>' : ""}</td>
+    <td>${esc(p.word || "―")}</td><td>${esc(p.role || "―")}</td>
+    <td>${esc(p.voteForName || "―")}</td><td>${esc(p.guess || "―")}</td><td>${p.score}</td>
+    <td><a href="/?room=${j.code}&token=${encodeURIComponent(p.token)}" target="_blank" style="color:#9cf">この人の画面を開く</a><br><span class="muted">${esc(p.token)}</span></td></tr>`).join("");
+  document.getElementById("state").innerHTML = `
+    <p>ルーム <b>${esc(j.code)}</b>／モード <b>${esc(j.mode)}</b>／フェーズ <b>${esc(j.phase)}</b>／第${j.round}ラウンド
+    ${j.pair ? `／お題ペア：市民（本当）=<b>${esc(j.pair.citizen)}</b> ウルフ（ズレ）=<b>${esc(j.pair.wolf)}</b>（${esc(j.pair.category)}）` : ""}
+    ${j.mode === "elf" ? `／エルフ発見：${j.elfFound === null ? "―" : j.elfFound ? "✅ 発見" : "❌ 未発見"}／結果：${esc(j.elfOutcome || "―")}` : ""}
+    ${j.winner ? `／勝者：${esc(j.winner)}（${esc(j.reason || "")}）` : ""}</p>
+    <table><tr><th>名前</th><th>ワード</th><th>役職</th><th>投票先</th><th>予想</th><th>点</th><th>画面／token</th></tr>${rows}</table>
+    <details><summary>完全なJSON</summary><pre>${esc(JSON.stringify(j, null, 2))}</pre></details>`;
+}
+</script>
+</body>
+</html>

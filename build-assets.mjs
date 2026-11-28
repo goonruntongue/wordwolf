@@ -11,6 +11,7 @@ const textFiles = {
   "app.js": "text/javascript; charset=utf-8",
   "manifest.webmanifest": "application/manifest+json",
   "sw.js": "text/javascript; charset=utf-8",
+  "debug.html": "text/html; charset=utf-8",
 };
 const binFiles = {
   "icon-master.png": "image/png",
