@@ -108,12 +108,12 @@ function render() {
       : `<div class="card center muted">ホストがスタートするのを待っています…</div>`}
       <button class="secondary" onclick="leave()">退出する</button>`;
   } else if (v.phase === "word") {
-    app.innerHTML = `<div class="card center"><p>あなたのお題（カテゴリ：${esc(v.category)}）</p><div class="word">${esc(v.myWord)}</div>
+    app.innerHTML = `<div class="card center"><p class="small muted">カテゴリ：${esc(v.category)}</p><p class="word-label">あなたのお題：</p><div class="word">${esc(v.myWord)}</div>
       <p class="small muted">${v.mode === "elf" ? "自分がエルフかどうかは分かりません。もしかしたら、あなたのお題だけが「本当のお題」かもしれません。" : "自分が市民かウルフかは分かりません。周りに見せないでください。"}</p></div>
       ${v.isHost ? `<button onclick="post('phase',{phase:'talk'})">議論をはじめる（全員）</button>` : `<div class="card center muted">ホストが議論をはじめるのを待っています…</div>`}`;
   } else if (v.phase === "talk") {
     app.innerHTML = `<div class="card"><p class="center">議論タイム</p><div class="timer" id="timer">--:--</div>
-      <p class="center muted">カテゴリ：${esc(v.category)}／あなたのお題：<b>${esc(v.myWord)}</b></p>
+      <p class="center muted small">カテゴリ：${esc(v.category)}</p><p class="center word-label">あなたのお題：</p><div class="word talk-word">${esc(v.myWord)}</div>
       <div class="card" id="theme"><p class="center muted">トークテーマ例</p><p class="center" id="themeText">ボタンを押すと例が出ます</p><button class="secondary" onclick="showTheme()">テーマをランダム表示</button></div></div>
       <div class="card warn"><b>⚠ 反則です</b><p class="small">お題そのものを言う／文字数や読み方を聞く・答えるのは禁止です。</p></div>
       ${v.isHost ? `<button onclick="post('phase',{phase:'vote'})">投票へ進める（全員）</button>` : `<div class="card center muted">時間になったらホストが投票へ進めます</div>`}`;
@@ -207,7 +207,7 @@ function renderPass() {
   if (p.step === "confirm") {
     const a = p.assignments[p.idx];
     app.innerHTML = p.show
-      ? `<div class="card center"><p>${esc(p.names[p.idx])} さんのお題（${esc(p.category)}）</p><div class="word">${esc(a.word)}</div><button onclick="pass.show=false;pass.idx++;if(pass.idx>=pass.count){pass.step='talk';pass.endsAt=Date.now()+5*60*1000}renderPass()">隠して${p.idx + 1 >= p.count ? "議論へ" : "次の人へ"}</button></div>`
+      ? `<div class="card center"><p class="small muted">カテゴリ：${esc(p.category)}</p><p class="word-label">${esc(p.names[p.idx])} さんのお題：</p><div class="word">${esc(a.word)}</div><button onclick="pass.show=false;pass.idx++;if(pass.idx>=pass.count){pass.step='talk';pass.endsAt=Date.now()+5*60*1000}renderPass()">隠して${p.idx + 1 >= p.count ? "議論へ" : "次の人へ"}</button></div>`
       : `<div class="card center"><p>📱 端末を回してください</p><h2>${esc(p.names[p.idx])} さんの番です</h2><button onclick="pass.show=true;renderPass()">タップでワード表示</button></div>`;
   } else if (p.step === "talk") {
     const left = Math.max(0, Math.floor((p.endsAt - Date.now()) / 1000));
