@@ -117,7 +117,7 @@ function render() {
     app.innerHTML = `<div class="card"><p class="center">議論タイム</p><div class="timer" id="timer">--:--</div>
       <p class="center muted small">カテゴリ：${esc(v.category)}</p><p class="center word-label">あなたのお題：</p><div class="word talk-word">${esc(v.myWord)}</div>
       <div class="card" id="theme"><p class="center muted">トークテーマ例</p><p class="center" id="themeText">${talkTheme ? esc(talkTheme) : "ボタンを押すと例が出ます"}</p><button class="secondary" id="themeBtn" onclick="showTheme()">${talkTheme ? "別のテーマにする" : "テーマをランダム表示"}</button>${talkTheme ? `<button class="secondary" id="themeHideBtn" onclick="hideTheme()">隠す</button>` : ""}</div></div>
-      <div class="card warn"><b>⚠ 反則です</b><p class="small">お題そのものを言う／文字数や読み方を聞く・答えるのは禁止です。</p></div>
+      <div class="card warn"><b>🚫 以下のことは禁止です</b><p class="small">・お題そのものを言うこと<br>・文字数や読み方を聞く・答えること</p></div>
       ${v.isHost ? `<button onclick="post('phase',{phase:'vote'})">投票へ進める（全員）</button>` : `<div class="card center muted">時間になったらホストが投票へ進めます</div>`}`;
     updateTimer();
   } else if (v.phase === "vote") {
@@ -228,7 +228,7 @@ function renderPass() {
   } else if (p.step === "talk") {
     const left = Math.max(0, Math.floor((p.endsAt - Date.now()) / 1000));
     app.innerHTML = `<div class="card"><p class="center">議論タイム（5分）</p><div class="timer">${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</div>
-      <div class="card warn"><b>⚠ 反則です</b><p class="small">お題そのものを言う／文字数や読み方を聞くのは禁止です。</p></div>
+      <div class="card warn"><b>🚫 以下のことは禁止です</b><p class="small">・お題そのものを言うこと<br>・文字数や読み方を聞くこと</p></div>
       <button onclick="pass.step='vote';renderPass()">投票へ進む</button></div>`;
     if (left > 0) setTimeout(() => { if (pass?.step === "talk") renderPass(); }, 1000);
   } else if (p.step === "vote") {
@@ -379,7 +379,7 @@ const WOLF_INTRO_SLIDES = [
       <div class="intro-bubbles"><span class="bubble pop" style="animation-delay:.1s">よく飲む？</span><span class="bubble pop" style="animation-delay:.4s">温かいのが好き</span><span class="bubble pop" style="animation-delay:.7s">朝に合うよね</span></div>
       <div class="intro-timer bounce-soft">⏱ 5:00</div>
       <p class="intro-lead fade-up">話していいのは、お題の<b>特徴だけ</b>。</p>
-      <div class="card warn fade-up"><b>⚠ 反則です</b><p class="small">お題そのものを言う／文字数や読み方を聞く・答えるのは禁止です。</p></div></div>`
+      <div class="card warn fade-up"><b>🚫 以下のことは禁止です</b><p class="small">・お題そのものを言うこと<br>・文字数や読み方を聞く・答えること</p></div></div>`
   },
   { // 4. ウルフ説明3：投票と逆転
     html: `<div class="intro-slide-inner center"><h2 class="intro-title">③ 投票でウルフを当てる</h2>
