@@ -19,6 +19,7 @@ pre{white-space:pre-wrap;word-break:break-all;background:#17171f;padding:8px;bor
 </head>
 <body>
 <h1>🛠 ワードウルフ 開発者デバッグ</h1>
+<p class="muted">【1人デバッグ手順】①通常どおりルームを作る（または下のテストルーム作成）→ ②ボットを追加 → ③「全員分を自動で進める」を押していく（1回押すごとに1ステップ進みます）</p>
 <div id="keyBox">
   <label>デバッグキー</label><input id="keyInput" placeholder="?key= でも指定できます">
   <button onclick="saveKey()">キーを保存</button>
@@ -31,7 +32,9 @@ pre{white-space:pre-wrap;word-break:break-all;background:#17171f;padding:8px;bor
 <div>
   <button onclick="makeTestRoom('wolf')">テストルームを作成（ウルフ）</button>
   <button onclick="makeTestRoom('elf')">テストルームを作成（エルフ）</button>
-  <button onclick="botsAct()">ボット全員を行動させる</button>
+  <button onclick="addBots()">ボットを追加（4人）</button>
+  <button class="primary" onclick="allAct()">全員分を自動で進める</button>
+  <button onclick="botsAct()">ボットだけ行動させる</button>
 </div>
 <p id="msg" class="muted"></p>
 <div id="state"></div>
@@ -58,8 +61,21 @@ async function makeTestRoom(mode) {
 }
 async function botsAct() {
   if (!code) return msg("先にルームを監視してください", true);
-  try { const j = await api(`/api/debug/rooms/${code}/bots-act`, "POST", { key: KEY }); renderState(j); msg("ボットが行動しました"); }
+  try { const j = await api(`/api/debug/rooms/${code}/bots-act`, "POST", { key: KEY }); renderState(j); msg("ボットだけが行動しました"); }
   catch (e) { msg(e.message, true); }
+}
+async function addBots() {
+  if (!code) return msg("先にルームを監視してください", true);
+  try { const j = await api(`/api/debug/rooms/${code}/add-bots`, "POST", { key: KEY, count: 4 }); renderState(j); msg(`ボットを追加しました（現在 ${j.players.length} 人／フェーズ: ${j.phase}）`); }
+  catch (e) { msg(e.message, true); }
+}
+async function allAct() {
+  if (!code) return msg("先にルームを監視してください", true);
+  try {
+    const j = await api(`/api/debug/rooms/${code}/all-act`, "POST", { key: KEY });
+    renderState(j);
+    msg(`${j.debugAction || "進めました"}（フェーズ: ${j.phase}／第${j.round}ラウンド）`);
+  } catch (e) { msg(e.message, true); }
 }
 function watch() {
   code = document.getElementById("codeInput").value.trim();

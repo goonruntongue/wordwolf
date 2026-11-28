@@ -234,6 +234,69 @@ export function debugView(room) {
   };
 }
 
+// デバッグ用：既存ルームのロビーにボットを追加する（名前は既存ボットと重ならない連番）
+export function addBots(room, count) {
+  if (room.phase !== "lobby") throw new Error("ボット追加はロビーフェーズでのみできます");
+  const want = Math.max(1, Math.floor(count) || 4);
+  const roomLeft = 12 - room.players.length;
+  if (roomLeft <= 0) throw new Error("満員です（12人まで）");
+  const n = Math.min(want, roomLeft);
+  let maxNum = 0;
+  for (const p of room.players) {
+    const m = p.isBot && String(p.name).match(/^ボット(\d+)$/);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  const added = [];
+  for (let i = 1; i <= n; i++) {
+    const bot = makePlayer(`ボット${maxNum + i}`, true);
+    room.players.push(bot); added.push(bot);
+  }
+  return added;
+}
+
+// デバッグ用：ホストを含む全プレイヤー分を自動で1ステップ進める。何をしたかを文字列で返す
+export function debugAllAct(room) {
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  switch (room.phase) {
+    case "lobby":
+      startRound(room); // 3人未満ならここでエラー（呼び出し側が内容を返す）
+      return `ラウンド${room.round}を開始しました（${room.players.length}人）`;
+    case "word":
+      setPhase(room, "talk");
+      return "フェーズを talk（議論）へ進めました";
+    case "talk":
+      setPhase(room, "vote");
+      return "フェーズを vote（投票）へ進めました";
+    case "vote": {
+      for (const p of [...room.players]) {
+        if (room.phase !== "vote") break;
+        if (p.voteFor) continue;
+        const targets = room.players.filter(x => x.id !== p.id);
+        if (targets.length) { try { doVote(room, p, pick(targets).id); } catch (e) { /* 集計で進んだ場合などは無視 */ } }
+      }
+      return `全員が投票しました → フェーズは ${room.phase} です`;
+    }
+    case "reversal": {
+      const wolf = room.players.find(p => p.id === room.reversal?.playerId);
+      if (wolf && room.reversal) doReverse(room, wolf, pick(room.reversal.choices));
+      return "追放されたウルフが逆転に挑戦しました";
+    }
+    case "guess": {
+      for (const p of [...room.players]) {
+        if (room.phase !== "guess") break;
+        if (p.role === "elf" || p.guess) continue;
+        try { doGuess(room, p, pick(room.guessChoices)); } catch (e) { /* 完了で進んだ場合などは無視 */ }
+      }
+      return `全員が予想しました → フェーズは ${room.phase} です`;
+    }
+    case "result":
+      nextRound(room);
+      return `次のラウンド（第${room.round}ラウンド）のロビーへ戻しました`;
+    default:
+      throw new Error(`フェーズ ${room.phase} では自動進行できません`);
+  }
+}
+
 // デバッグ用：ボット全員に現在フェーズの行動をさせる
 export function botsAct(room) {
   const bots = room.players.filter(p => p.isBot);

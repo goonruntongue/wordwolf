@@ -1,6 +1,6 @@
 // Cloudflare Worker + Durable Object 版（server.mjs と同じAPIを提供）
 import { ASSETS } from "./assets.js";
-import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct } from "./game.js";
+import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct, addBots, debugAllAct } from "./game.js";
 import { DEBUG_KEY } from "./debug-config.js";
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
@@ -37,6 +37,19 @@ export class RoomDO {
         if (!room) return json({ error: "ルームが見つかりません" }, 404);
         botsAct(room); await this.save(room);
         return json(debugView(room));
+      }
+      if (path === "/debug-add-bots" && req.method === "POST") {
+        const room = await this.load();
+        if (!room) return json({ error: "ルームが見つかりません" }, 404);
+        const b = await req.json().catch(() => ({}));
+        addBots(room, b.count); await this.save(room);
+        return json(debugView(room));
+      }
+      if (path === "/debug-all-act" && req.method === "POST") {
+        const room = await this.load();
+        if (!room) return json({ error: "ルームが見つかりません" }, 404);
+        const note = debugAllAct(room); await this.save(room);
+        return json({ ...debugView(room), debugAction: note });
       }
       let room = await this.load();
       if (!room) return json({ error: "ルームが見つかりません" }, 404);
@@ -87,17 +100,18 @@ export default {
       const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
       return stub.fetch("https://do/debug-init", { method: "POST", body: JSON.stringify({ code, mode: b.mode }) });
     }
-    const dm = path.match(/^\/api\/debug\/rooms\/(\d{6})(?:\/(bots-act))?$/);
+    const dm = path.match(/^\/api\/debug\/rooms\/(\d{6})(?:\/(bots-act|add-bots|all-act))?$/);
     if (dm) {
       const stub = env.ROOMS.get(env.ROOMS.idFromName(dm[1]));
       if (req.method === "GET" && !dm[2]) {
         if (url.searchParams.get("key") !== DEBUG_KEY) return json({ error: "debug key が違います" }, 401);
         return stub.fetch("https://do/debug-state");
       }
-      if (req.method === "POST" && dm[2] === "bots-act") {
+      if (req.method === "POST" && dm[2]) {
         const b = await req.json().catch(() => ({}));
         if (b.key !== DEBUG_KEY) return json({ error: "debug key が違います" }, 401);
-        return stub.fetch("https://do/debug-bots-act", { method: "POST" });
+        const inner = { "bots-act": "debug-bots-act", "add-bots": "debug-add-bots", "all-act": "debug-all-act" }[dm[2]];
+        return stub.fetch(`https://do/${inner}`, { method: "POST", body: JSON.stringify(b) });
       }
     }
     if (path === "/api/rooms" && req.method === "POST") {

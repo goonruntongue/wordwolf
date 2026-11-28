@@ -3,7 +3,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct } from "./game.js";
+import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct, addBots, debugAllAct } from "./game.js";
 import { DEBUG_KEY } from "./debug-config.js";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +34,7 @@ const server = http.createServer(async (req, res) => {
       const brief = p => ({ name: p.name, playerId: p.id, token: p.token });
       return send(res, 200, { code, host: brief(host), bots: bots.map(brief) });
     }
-    const dm = path.match(/^\/api\/debug\/rooms\/(\d{6})(?:\/(bots-act))?$/);
+    const dm = path.match(/^\/api\/debug\/rooms\/(\d{6})(?:\/(bots-act|add-bots|all-act))?$/);
     if (dm) {
       const room = rooms.get(dm[1]);
       if (req.method === "GET" && !dm[2]) {
@@ -42,11 +42,16 @@ const server = http.createServer(async (req, res) => {
         if (!room) return send(res, 404, { error: "ルームが見つかりません" });
         return send(res, 200, debugView(room));
       }
-      if (req.method === "POST" && dm[2] === "bots-act") {
+      if (req.method === "POST" && dm[2]) {
         const b = await body(req);
         if (b.key !== DEBUG_KEY) return send(res, 401, { error: "debug key が違います" });
         if (!room) return send(res, 404, { error: "ルームが見つかりません" });
-        botsAct(room);
+        if (dm[2] === "bots-act") botsAct(room);
+        else if (dm[2] === "add-bots") addBots(room, b.count);
+        else if (dm[2] === "all-act") {
+          const note = debugAllAct(room);
+          return send(res, 200, { ...debugView(room), debugAction: note });
+        }
         return send(res, 200, debugView(room));
       }
     }

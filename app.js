@@ -57,6 +57,7 @@ function renderTop() {
     <label>合言葉（必要な場合）</label><input id="joinPass" placeholder="合言葉つきルームは入力" maxlength="50">
     <button class="secondary" onclick="joinRoom()">コードで参加</button>
     <hr><button class="secondary" onclick="startPassSetup()">📱 1台で回して遊ぶ</button>
+    <button class="secondary" onclick="openIntro()">🎬 イントロ・あそびかた</button>
     <p class="small muted">その場に集まったみんなで遊ぶのが基本。リンクを送ればリモート参加もできます。</p></div>`;
 }
 function playerList(v, extra = "") {
@@ -268,7 +269,133 @@ Object.defineProperty(window, "pass", { get: () => pass, set: v => { pass = v; }
   const room = q.get("room"), token = q.get("token");
   if (room && token) S = { code: room, token, name: "" };
   if (S) { saveSession(); startPolling(); } else renderTop();
+  // 初回訪問時のみイントロを自動表示
+  if (!localStorage.getItem("ww_intro_seen")) openIntro(0);
 })();
+
+// ---------- イントロ（オープニング＋あそびかたスライド） ----------
+const INTRO_VIDEOS = {
+  wolf: "https://flashmelody.sakura.ne.jp/wordwolf/opening-wolf.mp4",
+  elf: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf.mp4",
+};
+const introVideoTag = kind => `<video class="intro-video" autoplay muted loop playsinline poster="icon-512.png" data-intro-video><source src="${INTRO_VIDEOS[kind]}" type="video/mp4"></video>`;
+const INTRO_SLIDES = [
+  { // 1. 表紙（ウルフ）
+    html: `<div class="intro-slide-inner center">${introVideoTag("wolf")}
+      <h2 class="intro-title pop-in">🐺 ワードウルフ</h2>
+      <p class="intro-lead fade-up">みんなと少しだけ違うお題を持つ<br>「ウルフ」を探すゲームです。</p>
+      <div class="row">
+        <button onclick="introGo(1)">🐺 ウルフの説明</button>
+        <button class="secondary" onclick="introGo(5)">🧝 エルフの説明</button>
+      </div>
+      <p class="small muted">まずは「つぎへ」でもOK。そのまま読み進められます。</p></div>`
+  },
+  { // 2. ウルフ説明1：お題が配られる
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">① お題が配られます</h2>
+      <div class="intro-cards">
+        <div class="mini-card deal" style="animation-delay:.05s">コーヒー</div>
+        <div class="mini-card deal" style="animation-delay:.25s">コーヒー</div>
+        <div class="mini-card deal wolf-card" style="animation-delay:.45s">ウーロン茶<span class="mini-tag">ウルフ？</span></div>
+        <div class="mini-card deal" style="animation-delay:.65s">コーヒー</div>
+      </div>
+      <p class="intro-lead fade-up">全員にお題カードが配られますが、<br><b>1〜2人だけ少し違うお題</b>です。</p>
+      <p class="fade-up">しかも、<b>自分がウルフかどうかは分かりません</b>。<br>全員が「自分は多数派のはず」と思って話します。</p></div>`
+  },
+  { // 3. ウルフ説明2：話し合う
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">② 話し合おう</h2>
+      <div class="intro-bubbles"><span class="bubble pop" style="animation-delay:.1s">よく飲む？</span><span class="bubble pop" style="animation-delay:.4s">温かいのが好き</span><span class="bubble pop" style="animation-delay:.7s">朝に合うよね</span></div>
+      <div class="intro-timer bounce-soft">⏱ 5:00</div>
+      <p class="intro-lead fade-up">話していいのは、お題の<b>特徴だけ</b>。</p>
+      <div class="card warn fade-up"><b>⚠ 反則です</b><p class="small">お題そのものを言う／文字数や読み方を聞く・答えるのは禁止です。</p></div></div>`
+  },
+  { // 4. ウルフ説明3：投票と逆転
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">③ 投票でウルフを当てる</h2>
+      <div class="intro-vote"><span class="vote-arrow">👉</span><span class="vote-arrow" style="animation-delay:.2s">👉</span><span class="vote-target">😈？</span><span class="vote-arrow" style="animation-delay:.4s">👈</span><span class="vote-arrow" style="animation-delay:.6s">👈</span></div>
+      <p class="intro-lead fade-up">せーので一斉に投票。<br>最多得票の人が追放されます。</p>
+      <div class="card fade-up"><b>🎯 ウルフの大逆転</b><p class="small">追放されたウルフは、市民のお題を言い当てれば<b>逆転勝ち</b>できます。最後まで気が抜けません。</p></div></div>`
+  },
+  { // 5. ウルフ説明4：得点
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">④ 得点</h2>
+      <div class="intro-score pop-in"><span>🎉 市民の勝ち</span><b>市民全員 +1点</b></div>
+      <div class="intro-score wolf-score pop-in" style="animation-delay:.25s"><span>🐺 ウルフの勝ち</span><b>ウルフ全員 +2点</b></div>
+      <p class="intro-lead fade-up">スコアはラウンドをまたいで累積。<br>何回も遊んで、合計点を競いましょう。</p>
+      <p class="fade-up">つぎは協力型の「ワードエルフ」編です <span class="sparkle">✦</span></p></div>`
+  },
+  { // 6. エルフ表紙
+    html: `<div class="intro-slide-inner center">${introVideoTag("elf")}
+      <h2 class="intro-title pop-in">🧝 ワードエルフ</h2>
+      <p class="intro-lead fade-up">こちらは<b>協力型</b>。<br>エルフは敵ではなく、みんなの味方です。</p>
+      <p class="fade-up">エルフを見つけて、全員でゴールを目指しましょう。</p></div>`
+  },
+  { // 7. エルフ説明1：本当のお題
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">① エルフだけが本当のお題</h2>
+      <div class="intro-cards">
+        <div class="mini-card deal dim" style="animation-delay:.05s">かき氷</div>
+        <div class="mini-card deal elf-card glow" style="animation-delay:.25s">アイスクリーム<span class="mini-tag">本当のお題</span></div>
+        <div class="mini-card deal dim" style="animation-delay:.45s">かき氷</div>
+        <div class="mini-card deal dim" style="animation-delay:.65s">かき氷</div>
+      </div>
+      <p class="intro-lead fade-up"><b>エルフ1人だけ</b>が「本当のお題」を持ち、<br>他の全員は少しズレたお題です。</p>
+      <p class="fade-up">自分がエルフかどうかは、やっぱり分かりません。</p></div>`
+  },
+  { // 8. エルフ説明2：エルフを探す
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">② 話し合ってエルフを探す</h2>
+      <div class="intro-bubbles"><span class="bubble pop" style="animation-delay:.1s">冷たくて甘い</span><span class="bubble pop" style="animation-delay:.4s">コーンに乗る？</span><span class="bubble pop" style="animation-delay:.7s">🔍 この人かも…</span></div>
+      <p class="intro-lead fade-up">会話のズレを手がかりに、<br>投票で「エルフだと思う人」を指名します。</p>
+      <p class="fade-up">見つけてもらうことは、エルフにとっても嬉しいこと。<br>疑うのではなく、<b>信じて探す</b>ゲームです。</p></div>`
+  },
+  { // 9. エルフ説明3：4択予想と得点
+    html: `<div class="intro-slide-inner center"><h2 class="intro-title">③ 全員で本当のお題を当てる</h2>
+      <div class="intro-choices"><span class="choice-chip pop" style="animation-delay:.1s">アイスクリーム</span><span class="choice-chip pop" style="animation-delay:.3s">かき氷</span><span class="choice-chip pop" style="animation-delay:.5s">プリン</span><span class="choice-chip pop" style="animation-delay:.7s">ゼリー</span></div>
+      <p class="intro-lead fade-up">エルフ以外の全員が、4択から最終予想。<br>見つかったエルフは<b>ヒントを出してOK</b>です。</p>
+      <div class="intro-score pop-in"><span>🌟 大成功（発見＋正解）</span><b>全員 +2点</b></div>
+      <div class="intro-score pop-in" style="animation-delay:.25s"><span>🎉 成功（正解）</span><b>全員 +1点</b></div></div>`
+  },
+  { // 10. 最終枚
+    html: `<div class="intro-slide-inner center">
+      <div class="intro-final-emoji floaty">🐺🧝</div>
+      <h2 class="intro-title pop-in">準備はOK？</h2>
+      <p class="intro-lead fade-up">ルームを作ってコードを共有すれば、<br>すぐに始められます（3〜12人）。</p>
+      <button onclick="closeIntro()">🎮 さっそくはじめる</button>
+      <button class="secondary" onclick="introGo(0)">最初から見る</button>
+      <p class="small muted">このイントロは、トップ画面の「🎬 イントロ・あそびかた」からいつでも見られます。</p></div>`
+  },
+];
+let introIdx = 0;
+function renderIntro() {
+  const mount = document.getElementById("introMount");
+  const dots = document.getElementById("introDots");
+  if (!mount || !dots) return;
+  mount.innerHTML = `<div class="intro-slide" key="${introIdx}">${INTRO_SLIDES[introIdx].html}</div>`;
+  dots.innerHTML = INTRO_SLIDES.map((_, i) => `<button type="button" class="intro-dot${i === introIdx ? " active" : ""}" aria-label="スライド${i + 1}" onclick="introGo(${i})"></button>`).join("");
+  document.getElementById("introCount").textContent = `${introIdx + 1} / ${INTRO_SLIDES.length}`;
+  document.getElementById("introPrev").disabled = introIdx === 0;
+  document.getElementById("introNext").style.visibility = introIdx === INTRO_SLIDES.length - 1 ? "hidden" : "visible";
+  // 動画の読み込み失敗時はポスター画像に差し替える
+  mount.querySelectorAll("video[data-intro-video]").forEach(vid => {
+    const toImg = () => { const img = document.createElement("img"); img.className = "intro-video"; img.src = "icon-512.png"; img.alt = "ワードウルフ"; vid.replaceWith(img); };
+    vid.addEventListener("error", toImg);
+    vid.querySelector("source")?.addEventListener("error", toImg);
+  });
+  document.querySelector(".intro-wrap")?.scrollTo({ top: 0 });
+}
+function openIntro(start = 0) {
+  const el = document.getElementById("intro"); if (!el) return;
+  introIdx = Math.max(0, Math.min(INTRO_SLIDES.length - 1, start));
+  el.hidden = false; document.body.style.overflow = "hidden";
+  renderIntro();
+}
+function closeIntro() {
+  const el = document.getElementById("intro"); if (!el) return;
+  el.hidden = true; document.body.style.overflow = "";
+  localStorage.setItem("ww_intro_seen", "1");
+}
+function introNext() { if (introIdx < INTRO_SLIDES.length - 1) { introIdx++; renderIntro(); } }
+function introPrev() { if (introIdx > 0) { introIdx--; renderIntro(); } }
+function introGo(i) { introIdx = Math.max(0, Math.min(INTRO_SLIDES.length - 1, i)); renderIntro(); }
+function introSkip() { closeIntro(); }
+window.openIntro = openIntro; window.closeIntro = closeIntro;
+window.introNext = introNext; window.introPrev = introPrev; window.introGo = introGo; window.introSkip = introSkip;
 
 // PWA: Service Worker 登録
 if ("serviceWorker" in navigator) {

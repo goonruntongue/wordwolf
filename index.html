@@ -18,6 +18,17 @@
 <body>
 <header><h1>🐺 ワードウルフ</h1><p class="sub">みんなと少しだけ違うお題を持つ「ウルフ」を探せ！</p></header>
 <main id="app"><p class="card">読み込み中…</p></main>
+<div id="intro" class="intro-overlay" hidden>
+  <div class="intro-wrap">
+    <div class="intro-top"><span class="intro-count" id="introCount"></span><button type="button" class="intro-skip" onclick="introSkip()">スキップ ✕</button></div>
+    <div id="introMount"></div>
+    <div class="intro-dots" id="introDots"></div>
+    <div class="intro-nav">
+      <button type="button" class="secondary" id="introPrev" onclick="introPrev()">← もどる</button>
+      <button type="button" id="introNext" onclick="introNext()">つぎへ →</button>
+    </div>
+  </div>
+</div>
 <footer><small>3〜12人／市民勝利は市民全員+1点、ウルフ勝利はウルフ全員+2点</small></footer>
 <script src="app.js"></script>
 </body>
