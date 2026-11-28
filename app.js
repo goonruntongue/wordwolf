@@ -288,10 +288,26 @@ Object.defineProperty(window, "pass", { get: () => pass, set: v => { pass = v; }
 
 // ---------- イントロ（オープニング＋あそびかたスライド） ----------
 const INTRO_VIDEOS = {
-  wolf: "https://flashmelody.sakura.ne.jp/wordwolf/opening-wolf.mp4",
-  elf: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf.mp4",
+  wolf: { portrait: "https://flashmelody.sakura.ne.jp/wordwolf/opening-wolf.mp4", wide: "https://flashmelody.sakura.ne.jp/wordwolf/opening-wolf-wide.mp4" },
+  elf: { portrait: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf.mp4", wide: "https://flashmelody.sakura.ne.jp/wordwolf/opening-elf-wide.mp4" },
 };
-const introVideoTag = kind => `<video class="intro-video" autoplay muted loop playsinline controls poster="icon-512.png" data-intro-video><source src="${INTRO_VIDEOS[kind]}" type="video/mp4"></video><p class="small muted center">🔊 動画の音量ボタンで、ナレーションが聞けます</p>`;
+// 縦長・横長の2本を用意し、画面の向き（CSSメディアクエリ）で表示を切り替える。読み込むのは表示中の一方だけ。
+const introVideoTag = kind => `<video class="intro-video v-portrait" muted loop playsinline controls preload="none" poster="icon-512.png" data-intro-video data-orient="portrait" data-src="${INTRO_VIDEOS[kind].portrait}"></video><video class="intro-video v-wide" muted loop playsinline controls preload="none" poster="icon-512.png" data-intro-video data-orient="wide" data-src="${INTRO_VIDEOS[kind].wide}"></video><p class="small muted center">🔊 動画の音量ボタンで、ナレーションが聞けます</p>`;
+function syncIntroVideos() {
+  const mount = document.getElementById("introMount"); if (!mount) return;
+  const wide = window.matchMedia("(orientation: landscape)").matches;
+  mount.querySelectorAll("video[data-intro-video]").forEach(vid => {
+    const use = (vid.dataset.orient === "wide") === wide;
+    if (use) {
+      if (!vid.getAttribute("src")) { vid.src = vid.dataset.src; vid.load(); }
+      vid.play?.().catch(() => {});
+    } else { vid.pause?.(); }
+  });
+}
+window.matchMedia("(orientation: landscape)").addEventListener?.("change", () => {
+  const el = document.getElementById("intro");
+  if (el && !el.hidden) syncIntroVideos();
+});
 const INTRO_SLIDES = [
   { // 1. 表紙（ウルフ）
     html: `<div class="intro-slide-inner center">${introVideoTag("wolf")}
@@ -389,8 +405,8 @@ function renderIntro() {
   mount.querySelectorAll("video[data-intro-video]").forEach(vid => {
     const toImg = () => { const img = document.createElement("img"); img.className = "intro-video"; img.src = "icon-512.png"; img.alt = "ワードウルフ"; vid.replaceWith(img); };
     vid.addEventListener("error", toImg);
-    vid.querySelector("source")?.addEventListener("error", toImg);
   });
+  syncIntroVideos();
   document.querySelector(".intro-wrap")?.scrollTo({ top: 0 });
 }
 function openIntro(start = 0) {
