@@ -13,7 +13,7 @@ export function newRoom(code, hostName, opts = {}) {
     wolfCountSetting: opts.wolfCount ? clampWolf(opts.wolfCount, 3) : null,
     minutes: [3, 5, 7].includes(opts.minutes) ? opts.minutes : 5,
     pair: null, talkEndsAt: null, exiledId: null, winner: null, reason: null,
-    reversal: null, scored: false, lastDelta: {},
+    reversal: null, scored: false, lastDelta: {}, lastBonus: {}, lastHeroes: [],
     suspectedId: null, elfFound: null, guessChoices: null, elfOutcome: null,
   };
   return { room, host };
@@ -49,7 +49,7 @@ export function startRound(room) {
     });
   }
   room.phase = "word"; room.talkEndsAt = null; room.exiledId = null;
-  room.winner = null; room.reason = null; room.reversal = null; room.scored = false; room.lastDelta = {};
+  room.winner = null; room.reason = null; room.reversal = null; room.scored = false; room.lastDelta = {}; room.lastBonus = {}; room.lastHeroes = [];
   room.suspectedId = null; room.elfFound = null; room.guessChoices = null; room.elfOutcome = null;
 }
 
@@ -135,12 +135,24 @@ function finalizeElf(room) {
   const guessers = room.players.filter(p => p.role !== "elf");
   const correct = guessers.filter(p => p.guess === room.pair.citizen).length;
   const majority = correct * 2 > guessers.length;
-  let delta = 0;
-  if (majority && room.elfFound) { room.elfOutcome = "great"; delta = 2; }
-  else if (majority) { room.elfOutcome = "success"; delta = 1; }
+  let team = 0;
+  if (majority && room.elfFound) { room.elfOutcome = "great"; team = 2; }
+  else if (majority) { room.elfOutcome = "success"; team = 1; }
   else room.elfOutcome = "fail";
-  room.scored = true; room.winner = majority ? "all" : null; room.lastDelta = {};
-  for (const p of room.players) { p.score += delta; room.lastDelta[p.id] = delta; }
+  // 個人ボーナス：発見（エルフ発見時にエルフへ投票した人）／的中（予想を当てた人。成否に関係なく付ける）／誘導（発見＋大成功のときのエルフ本人）
+  const elf = room.players.find(p => p.role === "elf");
+  room.scored = true; room.winner = majority ? "all" : null; room.lastDelta = {}; room.lastBonus = {};
+  for (const p of room.players) {
+    const find = room.elfFound && elf && p.voteFor === elf.id ? 1 : 0;
+    const hit = p.role !== "elf" && p.guess === room.pair.citizen ? 1 : 0;
+    const guide = p.role === "elf" && room.elfFound && room.elfOutcome === "great" ? 1 : 0;
+    const bonus = find + hit + guide;
+    const total = team + bonus;
+    room.lastBonus[p.id] = { team, find, hit, guide, bonus, total };
+    p.score += total; room.lastDelta[p.id] = total;
+  }
+  const maxBonus = Math.max(...room.players.map(p => room.lastBonus[p.id].bonus));
+  room.lastHeroes = maxBonus > 0 ? room.players.filter(p => room.lastBonus[p.id].bonus === maxBonus).map(p => p.id) : [];
   room.phase = "result";
 }
 
@@ -157,7 +169,7 @@ export function doReverse(room, player, word) {
 export function nextRound(room) {
   if (room.phase !== "result") throw new Error("結果フェーズでのみ次へ進めます");
   room.phase = "lobby"; room.round += 1; room.pair = null; room.talkEndsAt = null;
-  room.exiledId = null; room.winner = null; room.reason = null; room.reversal = null; room.scored = false; room.lastDelta = {};
+  room.exiledId = null; room.winner = null; room.reason = null; room.reversal = null; room.scored = false; room.lastDelta = {}; room.lastBonus = {}; room.lastHeroes = [];
   room.suspectedId = null; room.elfFound = null; room.guessChoices = null; room.elfOutcome = null;
   for (const p of room.players) { p.word = null; p.role = null; p.voteFor = null; p.guess = null; }
 }
@@ -208,11 +220,13 @@ export function publicView(room, token) {
       citizenWord: room.pair?.citizen, wolfWord: room.pair?.wolf, category: room.pair?.category,
       reversal: room.reversal ? { success: room.reversal.success, picked: room.reversal.picked, playerId: room.reversal.playerId } : null,
       delta: room.lastDelta,
+      bonus: room.mode === "elf" ? room.lastBonus : undefined,
+      heroes: room.mode === "elf" ? (room.lastHeroes || []).map(id => room.players.find(p => p.id === id)?.name).filter(Boolean) : undefined,
       elfFound: room.mode === "elf" ? !!room.elfFound : undefined,
       elfOutcome: room.mode === "elf" ? room.elfOutcome : undefined,
       suspectedName: room.mode === "elf" ? (room.players.find(p => p.id === room.suspectedId)?.name || null) : undefined,
       elfName: room.mode === "elf" ? (room.players.find(p => p.role === "elf")?.name || null) : undefined,
-      players: room.players.map(p => ({ id: p.id, name: p.name, word: p.word, role: p.role, guess: p.guess, score: p.score, delta: room.lastDelta[p.id] || 0 })),
+      players: room.players.map(p => ({ id: p.id, name: p.name, word: p.word, role: p.role, guess: p.guess, score: p.score, delta: room.lastDelta[p.id] || 0, bonus: room.mode === "elf" ? (room.lastBonus[p.id] || null) : undefined })),
     };
   }
   return view;
@@ -229,7 +243,7 @@ export function debugView(room) {
     exiledId: room.exiledId, suspectedId: room.suspectedId, elfFound: room.elfFound,
     elfOutcome: room.elfOutcome, guessChoices: room.guessChoices,
     winner: room.winner, reason: room.reason, reversal: room.reversal, scored: room.scored,
-    lastDelta: room.lastDelta, voteCounts,
+    lastDelta: room.lastDelta, lastBonus: room.lastBonus, lastHeroes: room.lastHeroes, voteCounts,
     players: room.players.map(p => ({ id: p.id, name: p.name, token: p.token, word: p.word, role: p.role, voteFor: p.voteFor, voteForName: room.players.find(x => x.id === p.voteFor)?.name || null, guess: p.guess, score: p.score, isBot: !!p.isBot, isHost: p.id === room.hostId })),
   };
 }

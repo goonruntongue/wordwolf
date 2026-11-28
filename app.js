@@ -129,9 +129,10 @@ function render() {
     app.innerHTML = `<div class="card"><p class="win">${outcomeText}</p>
       <p class="center">${r.elfFound ? `エルフ（${esc(r.elfName)}さん）を見つけられました！` : `エルフは ${esc(r.elfName)} さんでした（見つけられず）`}</p>
       <p class="center">本当のお題：<b>${esc(r.citizenWord)}</b>／ズレたお題：<b>${esc(r.wolfWord)}</b>（${esc(r.category)}）</p>
-      <p class="center small muted">${r.elfOutcome === "great" ? "エルフ発見＋過半数が正解 → 全員+2点" : r.elfOutcome === "success" ? "過半数が正解 → 全員+1点" : "過半数が当てられませんでした → 得点なし"}</p>
+      <p class="center small muted">${r.elfOutcome === "great" ? "エルフ発見＋過半数が正解 → 全員+2点" : r.elfOutcome === "success" ? "過半数が正解 → 全員+1点" : "過半数が当てられませんでした → チーム点なし"}</p>
+      ${r.heroes?.length ? `<p class="center">⭐ 今回の立役者：<b>${r.heroes.map(h => esc(h)).join("さん、")}さん</b></p>` : ""}
       <table><tr><th>名前</th><th>お題</th><th>役職</th><th>予想</th><th>今回</th><th>合計</th></tr>
-      ${r.players.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.word)}</td><td>${roleLabel(p.role)}</td><td>${p.role === "elf" ? "―" : esc(p.guess || "―") + (p.guess === r.citizenWord ? " ⭕" : " ❌")}</td><td>+${p.delta}</td><td>${p.score}点</td></tr>`).join("")}</table></div>
+      ${r.players.map(p => { const b = p.bonus; const parts = b ? [["チーム", b.team], ["発見", b.find], ["的中", b.hit], ["誘導", b.guide]].filter(x => x[1] > 0).map(x => `${x[0]}+${x[1]}`).join("、") : ""; return `<tr><td>${esc(p.name)}</td><td>${esc(p.word)}</td><td>${roleLabel(p.role)}</td><td>${p.role === "elf" ? "―" : esc(p.guess || "―") + (p.guess === r.citizenWord ? " ⭕" : " ❌")}</td><td>+${p.delta}${parts ? `<br><span class="small muted">${parts}</span>` : ""}</td><td>${p.score}点</td></tr>`; }).join("")}</table></div>
       ${v.isHost ? `<button onclick="post('next')">次のラウンドへ（ロビーに戻る）</button>` : `<div class="card center muted">ホストが次のラウンドを始めるのを待っています…</div>`}
       <button class="secondary" onclick="leave()">退出する</button>`;
   } else if (v.phase === "result") {
@@ -177,7 +178,7 @@ async function beginPass(namesOverride) {
   while (names.length < count) names.push(`プレイヤー${names.length + 1}`);
   const j = await api("/api/pass-round", "POST", { count, wolfCount: wolf, mode });
   if (!pass.scores) pass.scores = Array(count).fill(0);
-  pass = { ...pass, step: "confirm", idx: 0, show: false, names, assignments: j.assignments, category: j.category, reversalChoices: j.reversalChoices, guessChoices: j.guessChoices, citizenWord: j.citizenWord, wolfWord: j.wolfWord, votes: {}, guesses: {}, count, wolfCount: wolf, mode, vi: 0, gi: 0, elfFound: null, elfOutcome: null };
+  pass = { ...pass, step: "confirm", idx: 0, show: false, names, assignments: j.assignments, category: j.category, reversalChoices: j.reversalChoices, guessChoices: j.guessChoices, citizenWord: j.citizenWord, wolfWord: j.wolfWord, votes: {}, guesses: {}, count, wolfCount: wolf, mode, vi: 0, gi: 0, elfFound: null, elfOutcome: null, bonus: null, heroes: [] };
   renderPass();
 }
 function renderPass() {
@@ -212,8 +213,9 @@ function renderPass() {
     const outcomeText = { great: "🌟 大成功！", success: "🎉 成功！", fail: "💦 残念、失敗…" }[p.elfOutcome] || "";
     app.innerHTML = `<div class="card"><p class="win">${outcomeText}</p>
       <p class="center">${esc(p.reasonText)}</p><p class="center">本当のお題：<b>${esc(p.citizenWord)}</b>／ズレたお題：<b>${esc(p.wolfWord)}</b></p>
-      <table><tr><th>名前</th><th>お題</th><th>役職</th><th>予想</th><th>合計</th></tr>
-      ${p.names.map((n, i) => `<tr><td>${esc(n)}</td><td>${esc(p.assignments[i].word)}</td><td>${p.assignments[i].role === "elf" ? "エルフ" : "みんな"}</td><td>${p.assignments[i].role === "elf" ? "―" : esc(p.guesses[i] || "―") + (p.guesses[i] === p.citizenWord ? " ⭕" : " ❌")}</td><td>${p.scores[i]}点</td></tr>`).join("")}</table></div>
+      ${p.heroes?.length ? `<p class="center">⭐ 今回の立役者：<b>${p.heroes.map(h => esc(h)).join("さん、")}さん</b></p>` : ""}
+      <table><tr><th>名前</th><th>お題</th><th>役職</th><th>予想</th><th>今回</th><th>合計</th></tr>
+      ${p.names.map((n, i) => { const b = p.bonus?.[i]; const parts = b ? [["チーム", b.team], ["発見", b.find], ["的中", b.hit], ["誘導", b.guide]].filter(x => x[1] > 0).map(x => `${x[0]}+${x[1]}`).join("、") : ""; return `<tr><td>${esc(n)}</td><td>${esc(p.assignments[i].word)}</td><td>${p.assignments[i].role === "elf" ? "エルフ" : "みんな"}</td><td>${p.assignments[i].role === "elf" ? "―" : esc(p.guesses[i] || "―") + (p.guesses[i] === p.citizenWord ? " ⭕" : " ❌")}</td><td>${b ? `+${b.total}` : "―"}${parts ? `<br><span class="small muted">${parts}</span>` : ""}</td><td>${p.scores[i]}点</td></tr>`; }).join("")}</table></div>
       <button onclick="beginPassNext()">次のラウンド</button><button class="secondary" onclick="pass=null;renderTop()">トップへ戻る</button>`;
   } else if (p.step === "result") {
     app.innerHTML = `<div class="card"><p class="win">${p.winner === "citizen" ? "🎉 市民の勝ち！" : "🐺 ウルフの勝ち！"}</p>
@@ -240,12 +242,23 @@ function finishPassGuess() {
   const guessers = pass.assignments.map((a, i) => i).filter(i => pass.assignments[i].role !== "elf");
   const correct = guessers.filter(i => pass.guesses[i] === pass.citizenWord).length;
   const majority = correct * 2 > guessers.length;
-  let delta = 0;
-  if (majority && pass.elfFound) { pass.elfOutcome = "great"; delta = 2; }
-  else if (majority) { pass.elfOutcome = "success"; delta = 1; }
+  let team = 0;
+  if (majority && pass.elfFound) { pass.elfOutcome = "great"; team = 2; }
+  else if (majority) { pass.elfOutcome = "success"; team = 1; }
   else pass.elfOutcome = "fail";
-  pass.scores = pass.scores.map(s => s + delta);
-  pass.reasonText = pass.elfOutcome === "great" ? "エルフ発見＋過半数が正解 → 全員+2点" : pass.elfOutcome === "success" ? "過半数が正解 → 全員+1点" : "過半数が当てられませんでした → 得点なし";
+  // 個人ボーナス（オンライン版と同ルール）：発見／的中（成否に関係なく付ける）／誘導（発見＋大成功のエルフのみ）
+  const elfIdx = pass.assignments.findIndex(a => a.role === "elf");
+  pass.bonus = pass.assignments.map((a, i) => {
+    const find = pass.elfFound && pass.votes[i] === elfIdx ? 1 : 0;
+    const hit = a.role !== "elf" && pass.guesses[i] === pass.citizenWord ? 1 : 0;
+    const guide = a.role === "elf" && pass.elfFound && pass.elfOutcome === "great" ? 1 : 0;
+    const bonus = find + hit + guide;
+    return { team, find, hit, guide, bonus, total: team + bonus };
+  });
+  pass.scores = pass.scores.map((s, i) => s + pass.bonus[i].total);
+  const maxBonus = Math.max(...pass.bonus.map(b => b.bonus));
+  pass.heroes = maxBonus > 0 ? pass.names.filter((_, i) => pass.bonus[i].bonus === maxBonus) : [];
+  pass.reasonText = pass.elfOutcome === "great" ? "エルフ発見＋過半数が正解 → 全員+2点" : pass.elfOutcome === "success" ? "過半数が正解 → 全員+1点" : "過半数が当てられませんでした → チーム点なし";
   pass.step = "result";
 }
 function finishPassReversal(word) {
@@ -349,7 +362,8 @@ const INTRO_SLIDES = [
       <div class="intro-choices"><span class="choice-chip pop" style="animation-delay:.1s">アイスクリーム</span><span class="choice-chip pop" style="animation-delay:.3s">かき氷</span><span class="choice-chip pop" style="animation-delay:.5s">プリン</span><span class="choice-chip pop" style="animation-delay:.7s">ゼリー</span></div>
       <p class="intro-lead fade-up">エルフ以外の全員が、4択から最終予想。<br>見つかったエルフは<b>ヒントを出してOK</b>です。</p>
       <div class="intro-score pop-in"><span>🌟 大成功（発見＋正解）</span><b>全員 +2点</b></div>
-      <div class="intro-score pop-in" style="animation-delay:.25s"><span>🎉 成功（正解）</span><b>全員 +1点</b></div></div>`
+      <div class="intro-score pop-in" style="animation-delay:.25s"><span>🎉 成功（正解）</span><b>全員 +1点</b></div>
+      <p class="small fade-up">さらに、エルフを見つけた人・予想を当てた人には<b>個人ボーナス+1</b>（上手に誘導したエルフにも+1）！</p></div>`
   },
   { // 10. 最終枚
     html: `<div class="intro-slide-inner center">
