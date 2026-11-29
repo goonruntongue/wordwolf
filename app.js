@@ -319,8 +319,7 @@ Object.defineProperty(window, "pass", { get: () => pass, set: v => { pass = v; }
   const room = q.get("room"), token = q.get("token");
   if (room && token) S = { code: room, token, name: "" };
   if (S) { saveSession(); startPolling(); } else renderTop();
-  // 初回訪問時のみイントロを自動表示
-  if (!localStorage.getItem("ww_intro_seen")) openIntro(0);
+  // 初回訪問時のイントロ自動表示は、INTRO_SLIDES 定義後のファイル末尾で行う（ここで呼ぶと未初期化エラーになる）
 })();
 
 // ---------- イントロ（オープニング＋あそびかたスライド） ----------
@@ -465,6 +464,9 @@ function introGo(i) { introIdx = Math.max(0, Math.min(INTRO_SLIDES.length - 1, i
 function introSkip() { closeIntro(); }
 window.openIntro = openIntro; window.closeIntro = closeIntro;
 window.introNext = introNext; window.introPrev = introPrev; window.introGo = introGo; window.introSkip = introSkip;
+
+// 初回訪問時のみイントロを自動表示（INTRO_SLIDES の定義が済んだこの位置で呼ぶ）
+if (!localStorage.getItem("ww_intro_seen")) openIntro(0);
 
 // PWA: Service Worker 登録
 if ("serviceWorker" in navigator) {
