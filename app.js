@@ -439,9 +439,16 @@ function renderIntro() {
   document.getElementById("introCount").textContent = `${introIdx + 1} / ${INTRO_SLIDES.length}`;
   document.getElementById("introPrev").disabled = introIdx === 0;
   document.getElementById("introNext").style.visibility = introIdx === INTRO_SLIDES.length - 1 ? "hidden" : "visible";
-  // 動画の読み込み失敗時はポスター画像に差し替える
+  // 動画の読み込み失敗時はポスター画像に差し替える（src未設定の非表示側や、一時的なエラーでは差し替えない）
   mount.querySelectorAll("video[data-intro-video]").forEach(vid => {
-    const toImg = () => { const img = document.createElement("img"); img.className = "intro-video"; img.src = `icon-${APP_FLAVOR}-512.png`; img.alt = FI.name; vid.replaceWith(img); };
+    const toImg = () => {
+      if (!vid.getAttribute("src")) return; // 向きが合わず読み込んでいない動画のエラーは無視
+      if (vid.readyState >= 2) return; // 再生できるデータがある場合はそのまま使う
+      const img = document.createElement("img");
+      img.className = vid.className; // 向きクラス（v-portrait / v-wide）を引き継いで枠内に収める
+      img.src = `icon-${APP_FLAVOR}-512.png`; img.alt = FI.name;
+      vid.replaceWith(img);
+    };
     vid.addEventListener("error", toImg);
   });
   syncIntroVideos();
