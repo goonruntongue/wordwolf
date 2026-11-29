@@ -3,18 +3,30 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct, addBots, debugAllAct } from "./game.js";
+import { newRoom, findPlayer, startRound, setPhase, doVote, doReverse, doGuess, nextRound, publicView, passRound, uid, makePlayer, debugView, botsAct, addBots, debugAllAct, leavePlayer } from "./game.js";
 import { DEBUG_KEY } from "./debug-config.js";
 import { FLAVOR, flavorizeHtml, flavorizeManifest, flavorizeSw } from "./flavor.js";
+import { makeRegistryEntry, pruneAndList } from "./registry.js";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
 const rooms = new Map();
+const registry = {}; // {code: entry} 公開情報のみ（worker.js の RegistryDO と同じ役割）
 const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".json": "application/json", ".md": "text/plain; charset=utf-8", ".png": "image/png", ".webp": "image/webp", ".webmanifest": "application/manifest+json" };
 
 function send(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }); res.end(b); }
 async function body(req) { let s = ""; for await (const c of req) s += c; try { return JSON.parse(s || "{}"); } catch { return {}; } }
 function newCode() { let c; do { c = String(Math.floor(100000 + Math.random() * 900000)); } while (rooms.has(c)); return c; }
+function closeLocalRoom(code) { rooms.delete(code); delete registry[code]; }
+// 期限切れの部屋・レジストリを掃除する（本番では RoomDO の alarm と RegistryDO の prune が担当）
+function pruneExpiredRooms() {
+  const { rooms: alive } = pruneAndList(registry);
+  const aliveCodes = new Set(alive.map(r => r.code));
+  for (const code of [...rooms.keys()]) {
+    const e = registry[code];
+    if (e && !aliveCodes.has(code)) rooms.delete(code);
+  }
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -56,20 +68,32 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, debugView(room));
       }
     }
+    if (path === "/api/rooms" && req.method === "GET") {
+      pruneExpiredRooms();
+      return send(res, 200, { rooms: pruneAndList(registry).rooms });
+    }
     if (path === "/api/rooms" && req.method === "POST") {
       const b = await body(req);
       if (!b.name) return send(res, 400, { error: "名前を入力してください" });
       const code = newCode();
       const { room, host } = newRoom(code, b.name, { wolfCount: b.wolfCount, minutes: b.minutes, password: b.password, mode: FLAVOR });
       rooms.set(code, room);
+      registry[code] = makeRegistryEntry({ code, mode: room.mode, hostName: host.name, playerCount: 1, createdAt: Date.now() });
       return send(res, 200, { code, playerId: host.id, token: host.token });
     }
-    const m = path.match(/^\/api\/rooms\/(\d{6})(?:\/(join|start|vote|reverse|guess|next|phase|settings))?$/);
+    const m = path.match(/^\/api\/rooms\/(\d{6})(?:\/(join|start|vote|reverse|guess|next|phase|settings|leave))?$/);
     if (m) {
       const room = rooms.get(m[1]);
       if (!room) return send(res, 404, { error: "ルームが見つかりません" });
       const action = m[2];
       if (req.method === "GET" && !action) return send(res, 200, publicView(room, url.searchParams.get("token")));
+      if (req.method === "DELETE" && !action) {
+        const b = await body(req);
+        const player = findPlayer(room, b.token);
+        if (!player || player.id !== room.hostId) return send(res, 403, { error: "ホスト本人のみ削除できます" });
+        closeLocalRoom(m[1]);
+        return send(res, 200, { closed: true });
+      }
       if (req.method !== "POST") return send(res, 405, { error: "method" });
       const b = await body(req);
       if (action === "join") {
@@ -79,10 +103,17 @@ const server = http.createServer(async (req, res) => {
         if (room.password && b.password !== room.password) return send(res, 400, { error: "合言葉が違います" });
         const p = makePlayer(b.name);
         room.players.push(p);
+        if (registry[m[1]]) registry[m[1]].playerCount = room.players.length;
         return send(res, 200, { code: room.code, playerId: p.id, token: p.token });
       }
       const player = findPlayer(room, b.token);
       if (!player) return send(res, 401, { error: "認証エラー（token）" });
+      if (action === "leave") {
+        const r = leavePlayer(room, player);
+        if (r.closed) { closeLocalRoom(m[1]); return send(res, 200, { left: true, closed: true }); }
+        if (registry[m[1]]) registry[m[1]].playerCount = room.players.length;
+        return send(res, 200, { left: true, closed: false });
+      }
       const hostOnly = ["start", "next", "phase", "settings"].includes(action);
       if (hostOnly && player.id !== room.hostId) return send(res, 403, { error: "ホストのみ操作できます" });
       if (action === "start") startRound(room);
@@ -101,7 +132,7 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/api/")) return send(res, 404, { error: "not found" });
     // 静的ファイル（words.js / game.js はサーバー側専用なので配信しない）
     const name = path === "/" ? "index.html" : path.slice(1);
-    if (["words.js", "game.js", "server.mjs", "worker.js", "assets.js", "debug-config.js", "flavor.js"].includes(name)) return send(res, 404, "not found");
+    if (["words.js", "game.js", "registry.js", "server.mjs", "worker.js", "assets.js", "debug-config.js", "flavor.js"].includes(name)) return send(res, 404, "not found");
     let data = await readFile(join(DIR, name));
     if (name === "index.html" || name === "debug.html") data = Buffer.from(flavorizeHtml(data.toString("utf8"), name));
     else if (name === "manifest.webmanifest") data = Buffer.from(flavorizeManifest(data.toString("utf8")));

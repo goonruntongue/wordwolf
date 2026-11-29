@@ -156,6 +156,24 @@ function finalizeElf(room) {
   room.phase = "result";
 }
 
+// プレイヤー退出。ホストが退出したら部屋終了（{closed:true}）を返し、実際の削除は呼び出し側が行う。
+// ゲスト退出時は残り人数で投票・予想の完了判定をやり直し、集計が詰まらないようにする。
+export function leavePlayer(room, player) {
+  if (player.id === room.hostId) return { closed: true };
+  room.players = room.players.filter(p => p.id !== player.id);
+  if (room.phase === "vote" && room.players.length > 0 && room.players.every(p => p.voteFor)) {
+    if (room.mode === "elf") tallyElf(room); else tallyVotes(room);
+  } else if (room.phase === "guess" && room.mode === "elf") {
+    const guessers = room.players.filter(p => p.role !== "elf");
+    if (guessers.length > 0 && guessers.every(p => p.guess)) finalizeElf(room);
+  } else if (room.phase === "reversal" && room.reversal && room.reversal.playerId === player.id) {
+    // 追放されたウルフが逆転チャンスの途中で退出したら、逆転失敗として確定させる（部屋が止まらないように）
+    room.reversal.done = true; room.reversal.picked = null; room.reversal.success = false;
+    applyScore(room, "citizen", "reversal_fail");
+  }
+  return { closed: false, playerCount: room.players.length };
+}
+
 export function doReverse(room, player, word) {
   if (room.phase !== "reversal" || !room.reversal) throw new Error("逆転チャンスではありません");
   if (room.reversal.playerId !== player.id) throw new Error("追放されたウルフ本人だけが選べます");

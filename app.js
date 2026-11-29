@@ -28,15 +28,40 @@ const THEMES = ["それを使う／行く頻度は？","どんな場面で使う
 let S = JSON.parse(localStorage.getItem("ww_session") || "null"); // {code, token, name}
 let view = null, pollTimer = null, pass = null;
 let talkTheme = null; // トークテーマ例の表示状態（再描画で消えないよう保持し、議論フェーズを離れたらリセット）
+let topNotice = null; // トップ画面に一度だけ出すお知らせ（例：部屋が終了しました）
+let topTimer = null; // トップ画面表示中の部屋リスト自動更新タイマー
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function api(path, method = "GET", body) {
   const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || "エラーが発生しました");
+  if (!r.ok) { const e = new Error(j.error || "エラーが発生しました"); e.status = r.status; throw e; }
   return j;
 }
 function saveSession() { S ? localStorage.setItem("ww_session", JSON.stringify(S)) : localStorage.removeItem("ww_session"); }
+
+// ---------- 確認オーバーレイ（汎用） ----------
+let confirmResolve = null;
+function showConfirm(message) {
+  return new Promise(resolve => {
+    confirmResolve = resolve;
+    const ov = document.getElementById("confirmOverlay");
+    if (!ov) return resolve(false);
+    document.getElementById("confirmMessage").textContent = message;
+    ov.hidden = false;
+  });
+}
+function answerConfirm(ans) {
+  const ov = document.getElementById("confirmOverlay");
+  if (ov) ov.hidden = true;
+  if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(!!ans); }
+}
+
+// ---------- 自分がホストの部屋（トップの部屋リストで削除できるように保持） ----------
+function getHosted() { try { const l = JSON.parse(localStorage.getItem("ww_hosted") || "[]"); return Array.isArray(l) ? l : []; } catch { return []; } }
+function setHosted(list) { localStorage.setItem("ww_hosted", JSON.stringify(list)); }
+function rememberHosted(code, token) { const l = getHosted().filter(h => h.code !== code); l.push({ code, token }); setHosted(l); }
+function forgetHosted(code) { setHosted(getHosted().filter(h => h.code !== code)); }
 
 // ---------- オンライン ----------
 async function createRoom() {
@@ -44,7 +69,7 @@ async function createRoom() {
   const password = document.getElementById("createPass").value.trim();
   try {
     const j = await api("/api/rooms", "POST", { name, password: password || undefined, mode: APP_FLAVOR });
-    S = { code: j.code, token: j.token, name }; saveSession(); startPolling();
+    S = { code: j.code, token: j.token, name }; saveSession(); rememberHosted(j.code, j.token); startPolling();
   } catch (e) { alert(e.message); }
 }
 async function joinRoom() {
@@ -62,15 +87,49 @@ async function post(action, body = {}) {
   catch (e) { alert(e.message); }
 }
 function startPolling() {
-  clearInterval(pollTimer);
-  const tick = async () => { try { view = await api(`/api/rooms/${S.code}?token=${encodeURIComponent(S.token)}`); if (view.me?.name && S.name !== view.me.name) { S.name = view.me.name; saveSession(); } render(); } catch (e) { /* 次回再試行 */ } };
+  clearInterval(pollTimer); clearInterval(topTimer); topTimer = null;
+  const tick = async () => {
+    try {
+      view = await api(`/api/rooms/${S.code}?token=${encodeURIComponent(S.token)}`);
+      if (view.me?.name && S.name !== view.me.name) { S.name = view.me.name; saveSession(); }
+      render();
+    } catch (e) {
+      if (e.status === 404) return onRoomClosed(); // ホスト退出・期限切れ等で部屋が無くなった
+      /* それ以外は次回再試行 */
+    }
+  };
   tick(); pollTimer = setInterval(tick, 1500);
 }
-function leave() { S = null; view = null; saveSession(); clearInterval(pollTimer); renderTop(); }
+function onRoomClosed() {
+  topNotice = "部屋が終了しました";
+  S = null; view = null; saveSession(); clearInterval(pollTimer);
+  renderTop();
+}
+function leave() { if (S) forgetHosted(S.code); S = null; view = null; saveSession(); clearInterval(pollTimer); renderTop(); }
+// 🚪 退出ボタン：確認してからサーバーへ退出を伝える（ホストが退出すると部屋が終了する）
+async function confirmLeave() {
+  if (!S || !view) return;
+  const msg = view.isHost
+    ? "あなたはホストです。退出すると部屋が終了し、全員が退出になります。よろしいですか？"
+    : "ゲームから退出しますか？";
+  if (!(await showConfirm(msg))) return;
+  try { await api(`/api/rooms/${S.code}/leave`, "POST", { token: S.token }); } catch (e) { /* 部屋が既に無い場合もトップへ戻る */ }
+  leave();
+}
+// 🚪 1台回し：トップへ戻るだけ（サーバー状態なし）
+async function confirmLeavePass() {
+  if (!(await showConfirm("ゲームをやめてトップに戻りますか？"))) return;
+  pass = null; renderTop();
+}
+// ルーム画面の全フェーズ共通ヘッダー（部屋情報＋🚪ボタン）
+function roomBar(v) {
+  return `<div class="room-bar"><span>🏠 ルーム ${esc(v.code)}／第${v.round}ラウンド／${v.playerCount}人</span><button type="button" class="door-btn" title="退出する" onclick="confirmLeave()">🚪</button></div>`;
+}
 
 function renderTop() {
   const q = new URLSearchParams(location.search).get("room") || "";
-  app.innerHTML = `<div class="card">
+  const notice = topNotice; topNotice = null; // 一度だけ表示する
+  app.innerHTML = `${notice ? `<div class="card center"><p>🏠 <b>${esc(notice)}</b></p><p class="small muted">ホストが部屋を終了したか、作成から24時間たって自動削除されました。</p></div>` : ""}<div class="card">
     <p class="center">${FI.emoji} <b>${FI.name}（${IS_ELF ? "協力型" : "対立型"}）</b></p>
     <p class="small muted center">${IS_ELF ? "エルフ1人だけが「本当のお題」を知っていて、他の全員は少しズレたお題を持っています。みんなで話してエルフを見つけ、最後に全員で本当のお題を当てる協力ゲームです。" : "少数派（ウルフ）だけ少し違うお題を持っています。話し合いでウルフを見つけましょう。"}</p>
     <label>あなたの名前</label><input id="name" placeholder="例：むらかみ" maxlength="20">
@@ -82,7 +141,53 @@ function renderTop() {
     <hr><button class="secondary" onclick="startPassSetup()">📱 1台で回して遊ぶ</button>
     <button class="secondary" onclick="openIntro()">🎬 イントロ・あそびかた</button>
     <p class="small muted">その場に集まったみんなで遊ぶのが基本。リンクを送ればリモート参加もできます。</p>
-    <p class="small muted center">${FI.otherEmoji} もう一方のゲームはこちら → <a href="${FI.otherUrl}">${FI.otherName}</a></p></div>`;
+    <p class="small muted center">${FI.otherEmoji} もう一方のゲームはこちら → <a href="${FI.otherUrl}">${FI.otherName}</a></p></div>
+    <div class="card"><p class="center">🏠 <b>現在開かれている部屋</b></p>
+    <div id="roomList"><p class="small muted center">読み込み中…</p></div>
+    <p class="small muted center">部屋は作成から24時間で自動的に削除されます。</p></div>`;
+  loadRoomList();
+  clearInterval(topTimer);
+  topTimer = setInterval(() => { if (!S && !pass) loadRoomList(); else { clearInterval(topTimer); topTimer = null; } }, 30000);
+}
+
+// ---------- トップ画面の部屋リスト ----------
+function formatRemaining(expiresAt) {
+  const ms = Math.max(0, expiresAt - Date.now());
+  const h = Math.floor(ms / 3600000), min = Math.floor((ms % 3600000) / 60000);
+  return h > 0 ? `あと${h}時間${min}分` : `あと${min}分`;
+}
+async function loadRoomList() {
+  const el = document.getElementById("roomList");
+  if (!el) return;
+  try {
+    const j = await api("/api/rooms");
+    paintRoomList(j.rooms || []);
+  } catch (e) { /* 取得できないときは表示をそのままにする */ }
+}
+function paintRoomList(rooms) {
+  const el = document.getElementById("roomList");
+  if (!el) return;
+  // リストに無い自分ホスト部屋の記録は掃除する
+  const codes = new Set(rooms.map(r => r.code));
+  const hosted = getHosted();
+  const kept = hosted.filter(h => codes.has(h.code));
+  if (kept.length !== hosted.length) setHosted(kept);
+  const hostedCodes = new Set(kept.map(h => h.code));
+  if (!rooms.length) { el.innerHTML = `<p class="small muted center">いま開かれている部屋はありません</p>`; return; }
+  el.innerHTML = rooms.map(r => `<div class="room-row"><span>${r.mode === "elf" ? "🧝" : "🐺"} <b>${esc(r.hostName)}</b> さんの部屋<br><span class="meta">コード ${esc(r.code)}／${r.playerCount}人参加中／${formatRemaining(r.expiresAt)}で自動削除</span></span>${hostedCodes.has(r.code) ? `<button type="button" class="secondary small-btn" onclick="confirmDeleteRoom('${esc(r.code)}')">削除</button>` : ""}</div>`).join("");
+}
+async function confirmDeleteRoom(code) {
+  const mine = getHosted().find(h => h.code === code);
+  if (!mine) return;
+  if (!(await showConfirm("部屋を削除しますか？参加者は全員退出になります"))) return;
+  try {
+    await api(`/api/rooms/${code}`, "DELETE", { token: mine.token });
+    forgetHosted(code);
+  } catch (e) {
+    if (e.status === 404 || e.status === 403) forgetHosted(code); // 既に無い・権限が無い記録は掃除する
+    else return alert(e.message);
+  }
+  loadRoomList();
 }
 function playerList(v, extra = "") {
   return `<ul class="players">${v.players.map(p => `<li><span>${esc(p.name)} ${p.isHost ? '<span class="badge">ホスト</span>' : ""} ${extra === "vote" && p.hasVoted ? "✅" : ""}</span><span>${p.score}点</span></li>`).join("")}</ul>`;
@@ -108,7 +213,7 @@ function render() {
         <button ${v.playerCount < 3 ? "disabled" : ""} onclick="post('start')">ゲームスタート</button>
         ${v.playerCount < 3 ? '<p class="small muted">あと' + (3 - v.playerCount) + '人でスタートできます</p>' : ""}</div>`
       : `<div class="card center muted">ホストがスタートするのを待っています…</div>`}
-      <button class="secondary" onclick="leave()">退出する</button>`;
+      <button class="secondary" onclick="confirmLeave()">退出する</button>`;
   } else if (v.phase === "word") {
     app.innerHTML = `<div class="card center"><p class="small muted">カテゴリ：${esc(v.category)}</p><p class="word-label">あなたのお題：</p><div class="word">${esc(v.myWord)}</div>
       <p class="small muted">${v.mode === "elf" ? "自分がエルフかどうかは分かりません。もしかしたら、あなたのお題だけが「本当のお題」かもしれません。" : "自分が市民かウルフかは分かりません。周りに見せないでください。"}</p></div>
@@ -159,7 +264,7 @@ function render() {
       <table><tr><th>名前</th><th>お題</th><th>役職</th><th>予想</th><th>今回</th><th>合計</th></tr>
       ${r.players.map(p => { const b = p.bonus; const parts = b ? [["チーム", b.team], ["発見", b.find], ["的中", b.hit], ["誘導", b.guide]].filter(x => x[1] > 0).map(x => `${x[0]}+${x[1]}`).join("、") : ""; return `<tr><td>${esc(p.name)}</td><td>${esc(p.word)}</td><td>${roleLabel(p.role)}</td><td>${p.role === "elf" ? "―" : esc(p.guess || "―") + (p.guess === r.citizenWord ? " ⭕" : " ❌")}</td><td>+${p.delta}${parts ? `<br><span class="small muted">${parts}</span>` : ""}</td><td>${p.score}点</td></tr>`; }).join("")}</table></div>
       ${v.isHost ? `<button onclick="post('next')">次のラウンドへ（ロビーに戻る）</button>` : `<div class="card center muted">ホストが次のラウンドを始めるのを待っています…</div>`}
-      <button class="secondary" onclick="leave()">退出する</button>`;
+      <button class="secondary" onclick="confirmLeave()">退出する</button>`;
   } else if (v.phase === "result") {
     const r = v.result;
     const reasonText = { tie: "同点トップのためウルフの逃げ切り勝ち！", citizen_exiled: "追放されたのは市民でした。ウルフの逃げ切り勝ち！", reversal_success: "ウルフが市民のお題を当てて大逆転勝ち！", reversal_fail: "ウルフは市民のお題を当てられませんでした。市民の勝ち！" }[r.reason] || "";
@@ -169,8 +274,10 @@ function render() {
       <table><tr><th>名前</th><th>お題</th><th>役職</th><th>今回</th><th>合計</th></tr>
       ${r.players.map(p => `<tr><td>${esc(p.name)}${p.id === r.exiledId ? "（追放）" : ""}</td><td>${esc(p.word)}</td><td>${p.role === "wolf" ? '<span class="badge wolf">ウルフ</span>' : "市民"}</td><td>+${p.delta}</td><td>${p.score}点</td></tr>`).join("")}</table></div>
       ${v.isHost ? `<button onclick="post('next')">次のラウンドへ（ロビーに戻る）</button>` : `<div class="card center muted">ホストが次のラウンドを始めるのを待っています…</div>`}
-      <button class="secondary" onclick="leave()">退出する</button>`;
+      <button class="secondary" onclick="confirmLeave()">退出する</button>`;
   }
+  // 全フェーズ共通：先頭にルーム情報バー（🚪退出ボタン）を差し込む
+  if (app.firstChild) { const bar = document.createElement("div"); bar.innerHTML = roomBar(v); app.prepend(bar.firstChild); }
 }
 function saveSettings() { post("settings", { wolfCount: Number(document.getElementById("wc").value), minutes: Number(document.getElementById("mins").value) }); }
 function paintTheme() {
@@ -199,7 +306,7 @@ setInterval(updateTimer, 1000);
 // ---------- 1台回しモード ----------
 function startPassSetup() {
   pass = { step: "setup" };
-  app.innerHTML = `<div class="card"><h2>1台で回して遊ぶ</h2>
+  app.innerHTML = `<div class="room-bar"><span>📱 1台回しモード</span><button type="button" class="door-btn" title="トップに戻る" onclick="confirmLeavePass()">🚪</button></div><div class="card"><h2>1台で回して遊ぶ</h2>
     <p class="center">${FI.emoji} <b>${FI.name}（${IS_ELF ? "協力型" : "対立型"}）</b></p>
     <label>人数（3〜12）</label><input id="pcount" type="number" min="3" max="12" value="5">
     ${IS_ELF ? `<p class="small muted">🧝 エルフは常に1人です</p><input id="pwolf" type="hidden" value="1">` : `<label>ウルフの数</label><input id="pwolf" type="number" min="1" value="1">`}
@@ -218,7 +325,16 @@ async function beginPass(namesOverride) {
   pass = { ...pass, step: "confirm", idx: 0, show: false, names, assignments: j.assignments, category: j.category, reversalChoices: j.reversalChoices, guessChoices: j.guessChoices, citizenWord: j.citizenWord, wolfWord: j.wolfWord, votes: {}, guesses: {}, count, wolfCount: wolf, mode, vi: 0, gi: 0, elfFound: null, elfOutcome: null, bonus: null, heroes: [] };
   renderPass();
 }
+// 1台回しの各画面にも🚪ボタン（トップへ戻る）を常時出す
 function renderPass() {
+  renderPassScreen();
+  if (pass && app.firstChild) {
+    const bar = document.createElement("div");
+    bar.innerHTML = `<div class="room-bar"><span>📱 1台回しモード</span><button type="button" class="door-btn" title="トップに戻る" onclick="confirmLeavePass()">🚪</button></div>`;
+    app.prepend(bar.firstChild);
+  }
+}
+function renderPassScreen() {
   const p = pass; if (!p) return;
   if (p.step === "confirm") {
     const a = p.assignments[p.idx];
@@ -310,6 +426,8 @@ function finishPass(winner, reasonText) {
 function beginPassNext() { const names = pass.names; beginPass(names); }
 
 window.createRoom = createRoom; window.joinRoom = joinRoom; window.post = post; window.leave = leave;
+window.answerConfirm = answerConfirm; window.showConfirm = showConfirm;
+window.confirmLeave = confirmLeave; window.confirmLeavePass = confirmLeavePass; window.confirmDeleteRoom = confirmDeleteRoom;
 window.saveSettings = saveSettings; window.showTheme = showTheme; window.hideTheme = hideTheme; window.startPassSetup = startPassSetup; window.beginPass = beginPass; window.renderPass = renderPass; window.finishPassReversal = finishPassReversal; window.beginPassNext = beginPassNext;
 Object.defineProperty(window, "pass", { get: () => pass, set: v => { pass = v; } });
 

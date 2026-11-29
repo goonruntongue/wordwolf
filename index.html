@@ -30,6 +30,13 @@
     </div>
   </div>
 </div>
+<div id="confirmOverlay" class="confirm-overlay" hidden>
+  <div class="confirm-box card">
+    <p id="confirmMessage" class="center"></p>
+    <button type="button" id="confirmYes" onclick="answerConfirm(true)">はい</button>
+    <button type="button" class="secondary" id="confirmNo" onclick="answerConfirm(false)">いいえ</button>
+  </div>
+</div>
 <footer><small>3〜12人／市民勝利は市民全員+1点、ウルフ勝利はウルフ全員+2点</small></footer>
 <script src="app.js"></script>
 </body>
