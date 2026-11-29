@@ -335,8 +335,20 @@ function syncIntroVideos() {
   mount.querySelectorAll("video[data-intro-video]").forEach(vid => {
     const use = (vid.dataset.orient === "wide") === wide;
     if (use) {
-      if (!vid.getAttribute("src")) { vid.src = vid.dataset.src; vid.load(); }
-      vid.play?.().catch(() => {});
+      if (!vid.getAttribute("src")) {
+        vid.src = vid.dataset.src; vid.load();
+        // iOSでは load() と同じタイミングの play() が読み込みを止めることがあるため、再生可能になってから再生する
+        vid.addEventListener("canplay", () => vid.play?.().catch(() => {}), { once: true });
+        // 読み込みが止まったままなら一度だけ読み直す
+        setTimeout(() => {
+          if (vid.isConnected && vid.getAttribute("src") && vid.readyState < 2 && !vid.dataset.retried) {
+            vid.dataset.retried = "1"; vid.load();
+            vid.addEventListener("canplay", () => vid.play?.().catch(() => {}), { once: true });
+          }
+        }, 4000);
+      } else {
+        vid.play?.().catch(() => {});
+      }
     } else { vid.pause?.(); }
   });
 }
