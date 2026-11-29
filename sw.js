@@ -1,7 +1,8 @@
 // ワードウルフ／ワードエルフ Service Worker
-// 静的資産は cache-first、/api/ は絶対にキャッシュしない（network-only）
+// 方針：HTML/JS/CSS は network-first（更新が必ず届く）、アイコン類は stale-while-revalidate、
+// /api/ は絶対にキャッシュしない（network-only）
 // キャッシュ名の __FLAVOR__ は配信時（worker.js / server.mjs）にフレーバーへ置換される
-const CACHE = "wordwolf-v3-__FLAVOR__";
+const CACHE = "wordwolf-v4-__FLAVOR__";
 const ASSETS = [
   "./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "icon-__FLAVOR__-192.png", "icon-__FLAVOR__-512.png", "icon-__FLAVOR__-512-maskable.png",
@@ -24,16 +25,31 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith("/api/")) return; // ゲームAPIは network-only
   if (e.request.method !== "GET") return;
-  e.respondWith(
-    caches.match(e.request).then((hit) => {
-      if (hit) return hit;
-      return fetch(e.request)
+  const isCode = url.pathname.endsWith("/") || /\.(html|js|css|webmanifest)$/.test(url.pathname);
+  if (isCode) {
+    // network-first：オンライン時は常に最新を取りに行き、キャッシュも更新する
+    e.respondWith(
+      fetch(e.request)
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
           return res;
         })
-        .catch(() => caches.match("index.html")); // オフライン時はキャッシュ済みトップ
+        .catch(() => caches.match(e.request).then((hit) => hit || caches.match("index.html")))
+    );
+    return;
+  }
+  // それ以外（アイコン等）は stale-while-revalidate
+  e.respondWith(
+    caches.match(e.request).then((hit) => {
+      const network = fetch(e.request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          return res;
+        })
+        .catch(() => hit);
+      return hit || network;
     })
   );
 });
